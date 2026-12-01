@@ -11,6 +11,9 @@ jobs:
           path: backend
       - uses: astral-sh/setup-uv@v3
       - run: sudo apt-get update && sudo apt-get install -y libcairo2 libxrender1 libglib2.0-0
+      # uv resolves all backend extras, including CUDA, even when it installs only CPU dependencies.
+      - name: Use the DGL wheel bucket directly
+        run: sed -i 's|https://data\.dgl\.ai/wheels/|https://dgl-data.s3.us-west-2.amazonaws.com/wheels/|g' backend/pyproject.toml
       - run: uv sync --project backend --extra cpu --python 3.12
       - run: uv pip install --python backend/.venv/bin/python -e '.[test,studies]'
       - run: backend/.venv/bin/python -m pytest -q
