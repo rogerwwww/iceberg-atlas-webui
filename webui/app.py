@@ -102,7 +102,7 @@ MODEL_CONFIGS: Dict[str, Dict[str, Any]] = {
     "iceberg": {
         "id": "iceberg",
         "name": "ICEBERG",
-        "menu_name": "ICEBERG 2.0",
+        "menu_name": "ICEBERG 2.1",
         "full_name": (
             "Inferring Collision-induced-dissociation by Estimating "
             "Breakage Events and Reconstructing their Graphs"

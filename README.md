@@ -6,7 +6,7 @@ This application is built with Flask and should be served in production using **
 
 ## Spectrum retrieval
 
-ICEBERG 2.0 is the default. Use **Switch model** to select GLACIER (beta) for
+ICEBERG 2.1 is the default. Use **Switch model** to select GLACIER (beta) for
 formula and mass retrieval, structure lookup, and predicted MGF downloads.
 GLACIER supports protonated and deprotonated spectra.
 

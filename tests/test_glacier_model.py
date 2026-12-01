@@ -129,7 +129,7 @@ def test_homepage_model_switcher_and_glacier_mode_ui(dual_atlas):
     assert "<title>ICEBERG Spectrum Retrieval</title>" in html_iceberg
     assert 'id="model-switcher-btn"' in html_iceberg
     assert 'data-model="glacier"' in html_iceberg
-    assert "ICEBERG 2.0" in html_iceberg
+    assert "ICEBERG 2.1" in html_iceberg
     assert "everyday in-silico fragmentation" in html_iceberg
     assert "new state-of-the-art" in html_iceberg
     assert 'name="model" value="iceberg"' in html_iceberg
