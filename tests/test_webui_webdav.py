@@ -393,3 +393,99 @@ def test_analytics_outage_does_not_interrupt_streamed_download(browser_login, mo
     response = client.get("/dav/public/h_plus/test%20file%20%C3%BC.mgf",
                           headers={**basic("user@example.com"), "Range": "bytes=0-4"})
     assert response.status_code == 206 and response.data == b"BEGIN"
+
+
+def test_glacier_webdav_discovery_downloads_and_nist_gating(tmp_path):
+    iceberg_pub = tmp_path / "atlas"
+    iceberg_nist = tmp_path / "nist"
+    glacier_pub = tmp_path / "glacier_atlas"
+    glacier_nist = tmp_path / "glacier_nist"
+    for root in (iceberg_pub, iceberg_nist, glacier_pub, glacier_nist):
+        for name in ("h_plus_out_mgf", "h_minus_out_mgf"):
+            (root / name).mkdir(parents=True)
+
+    (iceberg_pub / "h_plus_out_mgf" / "iceberg.mgf").write_bytes(b"ICEBERG_MGF")
+    (glacier_pub / "h_plus_out_mgf" / "glacier.mgf").write_bytes(b"GLACIER_PUBLIC_MGF")
+    (glacier_pub / "h_plus_out_mgf" / "glacier.mgf.idx").write_bytes(b"hidden idx")
+    (glacier_pub / ".campaign").mkdir()
+    (glacier_pub / ".campaign" / "internal.txt").write_bytes(b"internal state")
+    (glacier_nist / "h_plus_out_mgf" / "glacier_nist.mgf").write_bytes(b"GLACIER_NIST_MGF")
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"secret outside")
+    (glacier_pub / "h_plus_out_mgf" / "escape.mgf").symlink_to(outside)
+
+    password_hash = generate_password_hash("Password!1", method="pbkdf2:sha256:1000")
+    users = tmp_path / "users.yaml"
+    users.write_text(yaml.safe_dump({
+        "user@example.com": {"password": password_hash, "role": "user"},
+        "authorized_user@example.com": {"password": password_hash, "role": "authorized_user"},
+    }))
+
+    app = create_app(
+        atlas_dir=iceberg_pub,
+        nist_atlas_dir=iceberg_nist,
+        glacier_atlas_dir=glacier_pub,
+        glacier_nist_atlas_dir=glacier_nist,
+        users_file=users,
+        admin_emails=set(),
+    )
+    client = Client(app, Response)
+    user_auth = basic("user@example.com")
+    nist_auth = basic("authorized_user@example.com")
+
+    # Root discovery shows /dav/public/ and /dav/glacier/ for regular user; also /dav/nist23/ for authorized user
+    root_user = client.open("/dav/", method="PROPFIND", headers={**user_auth, "Depth": "1"})
+    assert root_user.status_code == 207
+    assert hrefs(root_user) == {"/dav/", "/dav/public/", "/dav/glacier/"}
+
+    root_nist = client.open("/dav/", method="PROPFIND", headers={**nist_auth, "Depth": "1"})
+    assert root_nist.status_code == 207
+    assert hrefs(root_nist) == {"/dav/", "/dav/public/", "/dav/nist23/", "/dav/glacier/"}
+
+    # /dav/glacier/ exposes public only to regular user, and public + nist23 to authorized user
+    glacier_user = client.open("/dav/glacier/", method="PROPFIND", headers={**user_auth, "Depth": "1"})
+    assert glacier_user.status_code == 207
+    assert hrefs(glacier_user) == {"/dav/glacier/", "/dav/glacier/public/"}
+
+    glacier_auth = client.open("/dav/glacier/", method="PROPFIND", headers={**nist_auth, "Depth": "1"})
+    assert glacier_auth.status_code == 207
+    assert hrefs(glacier_auth) == {"/dav/glacier/", "/dav/glacier/public/", "/dav/glacier/nist23/"}
+
+    # Mount folders and file downloads work with Range/HEAD, hiding .idx, .campaign, and escaping symlinks
+    glacier_pub_list = client.open("/dav/glacier/public/", method="PROPFIND", headers={**user_auth, "Depth": "1"})
+    assert hrefs(glacier_pub_list) == {
+        "/dav/glacier/public/",
+        "/dav/glacier/public/h_plus/",
+        "/dav/glacier/public/h_minus/",
+    }
+
+    h_plus_list = client.open("/dav/glacier/public/h_plus/", method="PROPFIND", headers={**user_auth, "Depth": "1"})
+    assert hrefs(h_plus_list) == {"/dav/glacier/public/h_plus/", "/dav/glacier/public/h_plus/glacier.mgf"}
+
+    dl = client.get("/dav/glacier/public/h_plus/glacier.mgf", headers=user_auth)
+    assert dl.status_code == 200 and dl.data == b"GLACIER_PUBLIC_MGF"
+
+    ranged = client.get("/dav/glacier/public/h_plus/glacier.mgf", headers={**user_auth, "Range": "bytes=0-6"})
+    assert ranged.status_code == 206 and ranged.data == b"GLACIER"
+
+    assert client.get("/dav/glacier/public/h_plus/glacier.mgf.idx", headers=user_auth).status_code == 404
+    assert client.get("/dav/glacier/public/h_plus/escape.mgf", headers=user_auth).status_code in (403, 404)
+    assert client.get("/dav/glacier/.campaign/internal.txt", headers=user_auth).status_code in (403, 404)
+
+    # NIST gating & read-only enforcement under /dav/glacier/
+    for method in ("GET", "HEAD", "PROPFIND"):
+        denied = client.open(
+            "/dav/glacier/nist23/h_plus/glacier_nist.mgf",
+            method=method,
+            headers={**user_auth, "Depth": "0"},
+        )
+        assert denied.status_code == 403
+        assert b"GLACIER_NIST_MGF" not in denied.data
+
+    assert client.get("/dav/glacier/nist23/", headers=user_auth).status_code == 403
+
+    nist_dl = client.get("/dav/glacier/nist23/h_plus/glacier_nist.mgf", headers=nist_auth)
+    assert nist_dl.status_code == 200 and nist_dl.data == b"GLACIER_NIST_MGF"
+
+    put = client.open("/dav/glacier/public/h_plus/new.mgf", method="PUT", headers=nist_auth, data=b"nope")
+    assert put.status_code == 405

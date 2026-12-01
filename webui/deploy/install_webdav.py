@@ -172,7 +172,12 @@ def main():
     ).stdout.splitlines() if "=" in line)
     file_env = dict(item.split("=", 1) for item in shlex.split(settings["Environment"]) if "=" in item)
     file_env = {key: value for key, value in file_env.items() if key in (
-        "MSPRED_ATLAS_DIR", "MSPRED_ATLAS_DIR_NIST", "ICEBERG_USERS_FILE", "ICEBERG_ADMIN_EMAILS"
+        "MSPRED_ATLAS_DIR",
+        "MSPRED_ATLAS_DIR_NIST",
+        "GLACIER_ATLAS_DIR",
+        "GLACIER_ATLAS_DIR_NIST",
+        "ICEBERG_USERS_FILE",
+        "ICEBERG_ADMIN_EMAILS",
     )}
     if not all(file_env.get(key) for key in ("MSPRED_ATLAS_DIR", "ICEBERG_USERS_FILE")):
         raise RuntimeError("The SFTP service must configure atlas and user-file paths")

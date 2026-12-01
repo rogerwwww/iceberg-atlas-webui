@@ -83,9 +83,33 @@ def normalize_virtual_path(path: str | bytes | PurePosixPath) -> PurePosixPath:
 class AtlasVirtualFS:
     """Role-aware read-only view over public and gated atlas MGF trees."""
 
-    def __init__(self, public_atlas_dir: Path | str, nist_atlas_dir: Path | str | None = None):
+    def __init__(
+        self,
+        public_atlas_dir: Path | str,
+        nist_atlas_dir: Path | str | None = None,
+        *,
+        glacier_atlas_dir: Path | str | None = None,
+        glacier_nist_atlas_dir: Path | str | None = None,
+    ):
         self.public_atlas_dir = Path(public_atlas_dir)
         self.nist_atlas_dir = Path(nist_atlas_dir) if nist_atlas_dir else None
+        self.glacier_atlas_dir = Path(glacier_atlas_dir) if glacier_atlas_dir else None
+        self.glacier_nist_atlas_dir = (
+            Path(glacier_nist_atlas_dir) if glacier_nist_atlas_dir else None
+        )
+
+    def _has_glacier(self, include_nist: bool) -> bool:
+        return self.glacier_atlas_dir is not None or (
+            include_nist and self.glacier_nist_atlas_dir is not None
+        )
+
+    def _glacier_category_names(self, include_nist: bool) -> list[str]:
+        names: list[str] = []
+        if self.glacier_atlas_dir is not None:
+            names.append("public")
+        if include_nist and self.glacier_nist_atlas_dir is not None:
+            names.append("nist23")
+        return names
 
     def _all_mounts(self, include_nist: bool) -> list[_Mount]:
         mounts = [
@@ -99,12 +123,28 @@ class AtlasVirtualFS:
                     _Mount(PurePosixPath("/nist23/h_minus"), self.nist_atlas_dir / "h_minus_out_mgf", "NIST'23 negative mode"),
                 ]
             )
+        if self.glacier_atlas_dir is not None:
+            mounts.extend(
+                [
+                    _Mount(PurePosixPath("/glacier/public/h_plus"), self.glacier_atlas_dir / "h_plus_out_mgf", "GLACIER positive mode"),
+                    _Mount(PurePosixPath("/glacier/public/h_minus"), self.glacier_atlas_dir / "h_minus_out_mgf", "GLACIER negative mode"),
+                ]
+            )
+        if include_nist and self.glacier_nist_atlas_dir is not None:
+            mounts.extend(
+                [
+                    _Mount(PurePosixPath("/glacier/nist23/h_plus"), self.glacier_nist_atlas_dir / "h_plus_out_mgf", "GLACIER NIST'23 positive mode"),
+                    _Mount(PurePosixPath("/glacier/nist23/h_minus"), self.glacier_nist_atlas_dir / "h_minus_out_mgf", "GLACIER NIST'23 negative mode"),
+                ]
+            )
         return [mount for mount in mounts if mount.real_root_resolved.is_dir()]
 
     def visible_root_names(self, include_nist: bool) -> list[str]:
         names = ["public"]
         if include_nist and self.nist_atlas_dir is not None:
             names.append("nist23")
+        if self._has_glacier(include_nist):
+            names.append("glacier")
         return names
 
     def _find_mount(self, vpath: PurePosixPath, include_nist: bool) -> tuple[_Mount, PurePosixPath] | None:
@@ -120,9 +160,25 @@ class AtlasVirtualFS:
 
     def _check_category_access(self, vpath: PurePosixPath, include_nist: bool) -> None:
         parts = [p for p in vpath.parts if p != "/"]
-        if parts and parts[0] == "nist23" and "nist23" not in self.visible_root_names(include_nist):
+        if not parts:
+            return
+        if parts[0] == "nist23" and "nist23" not in self.visible_root_names(include_nist):
             raise VfsPermissionError("NIST'23 atlas access is not permitted for this user")
-        if parts and parts[0] not in self.visible_root_names(include_nist):
+        if parts[0] == "glacier":
+            if self.glacier_atlas_dir is None and self.glacier_nist_atlas_dir is None:
+                raise VfsNotFoundError(str(vpath))
+            if len(parts) >= 2 and parts[1] == "nist23":
+                if not include_nist:
+                    raise VfsPermissionError("NIST'23 atlas access is not permitted for this user")
+                if self.glacier_nist_atlas_dir is None:
+                    raise VfsNotFoundError(str(vpath))
+                return
+            if not self._has_glacier(include_nist):
+                raise VfsPermissionError("NIST'23 atlas access is not permitted for this user")
+            if len(parts) >= 2 and parts[1] not in self._glacier_category_names(include_nist):
+                raise VfsNotFoundError(str(vpath))
+            return
+        if parts[0] not in self.visible_root_names(include_nist):
             raise VfsNotFoundError(str(vpath))
 
     @staticmethod
@@ -166,7 +222,11 @@ class AtlasVirtualFS:
         if len(parts) == 1 and parts[0] in self.visible_root_names(include_nist):
             return VfsEntry(parts[0], str(vpath), True)
 
-        if len(parts) == 2 and self._find_mount(vpath, include_nist) is not None:
+        if len(parts) == 2 and parts[0] == "glacier" and parts[1] in self._glacier_category_names(include_nist):
+            return VfsEntry(parts[1], str(vpath), True)
+
+        mount_match = self._find_mount(vpath, include_nist)
+        if mount_match is not None and mount_match[1] == PurePosixPath("."):
             return VfsEntry(parts[-1], str(vpath), True)
 
         real = self.resolve_real_path(vpath, include_nist)
@@ -181,8 +241,22 @@ class AtlasVirtualFS:
             return [VfsEntry(name, f"/{name}", True) for name in self.visible_root_names(include_nist)]
 
         parts = [p for p in vpath.parts if p != "/"]
+        if len(parts) == 1 and parts[0] == "glacier":
+            return [
+                VfsEntry(name, f"/glacier/{name}", True)
+                for name in self._glacier_category_names(include_nist)
+            ]
+
         if len(parts) == 1 and parts[0] in self.visible_root_names(include_nist):
             prefix = f"/{parts[0]}"
+            return [
+                VfsEntry(mount.virtual_root.name, str(mount.virtual_root), True)
+                for mount in self._all_mounts(include_nist)
+                if str(mount.virtual_root).startswith(prefix + "/")
+            ]
+
+        if len(parts) == 2 and parts[0] == "glacier" and parts[1] in self._glacier_category_names(include_nist):
+            prefix = f"/glacier/{parts[1]}"
             return [
                 VfsEntry(mount.virtual_root.name, str(mount.virtual_root), True)
                 for mount in self._all_mounts(include_nist)

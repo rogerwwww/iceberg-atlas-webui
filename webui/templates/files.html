@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Atlas Files - ICEBERG</title>
+    <title>Atlas Files - {{ model_config.name if model_config is defined else 'ICEBERG' }}</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
     <style>
@@ -109,10 +109,15 @@
 <body>
 <header>
     <div class="header-inner">
-        <h1 class="header-title">ICEBERG Atlas Files</h1>
+        <h1 class="header-title">
+            {{ model_config.name if model_config is defined else 'ICEBERG' }} Atlas Files
+            {% if model_config is defined and model_config.is_beta %}
+            <span style="display:inline-block; margin-left:0.35rem; padding:0.1rem 0.45rem; font-size:0.65rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; border-radius:999px; background:rgba(251,191,36,0.18); color:#fcd34d; border:1px solid rgba(251,191,36,0.45); vertical-align:middle;">beta</span>
+            {% endif %}
+        </h1>
         <div class="header-actions">
             <span>{{ current_user.id }}</span>
-            <a href="{{ url_for('index') }}">Atlas</a>
+            <a href="{{ url_for('index', model=active_model) if active_model is defined and active_model != 'iceberg' else url_for('index') }}">Atlas</a>
             {% if current_user.is_admin %}
             <a href="{{ url_for('admin_dashboard') }}">Admin</a>
             {% endif %}
@@ -152,9 +157,9 @@
             <tr>
                 <td>
                     {% if entry.is_dir %}
-                    <a class="name-link" href="{{ url_for('files_browser', vpath=entry.path.lstrip('/')) }}">{{ entry.name }}/</a>
+                    <a class="name-link" href="{{ url_for('files_browser', vpath=entry.path.lstrip('/'), model=active_model) if active_model is defined and active_model != 'iceberg' else url_for('files_browser', vpath=entry.path.lstrip('/')) }}">{{ entry.name }}/</a>
                     {% else %}
-                    <a class="name-link" href="{{ url_for('files_download', vpath=entry.path.lstrip('/')) }}">{{ entry.name }}</a>
+                    <a class="name-link" href="{{ url_for('files_download', vpath=entry.path.lstrip('/'), model=active_model) if active_model is defined and active_model != 'iceberg' else url_for('files_download', vpath=entry.path.lstrip('/')) }}">{{ entry.name }}</a>
                     {% endif %}
                 </td>
                 <td class="muted">{{ "Directory" if entry.is_dir else "MGF" }}</td>

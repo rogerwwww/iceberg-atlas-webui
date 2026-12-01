@@ -6,6 +6,10 @@ This application is built with Flask and should be served in production using **
 
 ## Spectrum retrieval
 
+ICEBERG 2.0 is the default. Use **Switch model** to select GLACIER (beta) for
+formula and mass retrieval, structure lookup, and predicted MGF downloads.
+GLACIER supports protonated and deprotonated spectra.
+
 Under **Query spectra**, choose **Chemical formula** (the default) or **Mass ± ppm**.
 Mass search requires no formula: enter a precursor m/z or a neutral monoisotopic
 mass and select **3, 5 (default), 10, or 20 ppm**. Select the correct `[M+H]+` or
@@ -159,6 +163,19 @@ The optional NIST'23 atlas is configured with:
 | `MSPRED_ATLAS_DIR_NIST`  | Base directory of the gated NIST'23 atlas    |
 | `ICEBERG_ADMIN_EMAILS`   | Comma-separated admin safety-net email list  |
 
+To serve GLACIER, configure these optional absolute paths in the WebUI and
+enabled file-service units:
+
+| Variable | Description |
+| --- | --- |
+| `GLACIER_ATLAS_DIR` | Public GLACIER atlas root |
+| `GLACIER_ATLAS_DIR_NIST` | Restricted GLACIER atlas root |
+
+Each GLACIER root contains `h_plus_out_mgf` and `h_minus_out_mgf`. The
+restricted root can include NIST'23 and NIST'26 records. The existing
+`authorized_user` and `admin` roles grant access to the restricted roots of
+both models. Keep the same users file and admin-email settings across services.
+
 Email notifications are optional. If email is not configured, the admin
 dashboard displays generated temporary passwords on-screen.
 
@@ -305,13 +322,18 @@ The exposed virtual paths are:
 | `/public/h_minus/` | `MSPRED_ATLAS_DIR/h_minus_out_mgf/`           |
 | `/nist23/h_plus/`  | `MSPRED_ATLAS_DIR_NIST/h_plus_out_mgf/`       |
 | `/nist23/h_minus/` | `MSPRED_ATLAS_DIR_NIST/h_minus_out_mgf/`      |
+| `/glacier/public/h_plus/` and `/glacier/public/h_minus/` | `GLACIER_ATLAS_DIR` positive and negative mode |
+| `/glacier/nist23/h_plus/` and `/glacier/nist23/h_minus/` | `GLACIER_ATLAS_DIR_NIST` positive and negative mode |
+
+The GLACIER file-service path keeps the `nist23` name for compatibility.
+In the WebUI file browser, `/files/?model=glacier` selects GLACIER and uses
+`/public` and `/nist23` within that model.
 
 ---
 
 ## Read-Only WebDAV over HTTPS
 
-WebDAV mounts expose the same `/public/h_plus`, `/public/h_minus`,
-`/nist23/h_plus`, and `/nist23/h_minus` virtual paths as SFTP. The endpoint is
+WebDAV mounts expose the same virtual paths as SFTP. The endpoint is
 `https://iceberg-ms.mit.edu/dav/`. Authenticate with the existing WebUI email and
 password. Public atlas access requires a registered account; NIST access requires
 `authorized_user` or `admin` (including configured admin-email overrides).
@@ -415,3 +437,20 @@ sudo /path/to/environment/bin/python webui/deploy/install_webdav.py \
 `--check` validates configuration without installing it. `--apply` records a
 backup under `/var/backups/iceberg-webdav/`; use `--rollback BACKUP_DIRECTORY` to
 restore it. Keep the same accounts file and role settings across all services.
+
+### Updating an existing deployment
+
+Stage the new revision in its own checkout and run the tests before switching
+the services. Inspect and back up the effective unit files and overrides.
+For a deployment using the old `ms-pred/webui` directory, set the working
+directory to the new repository root and use `webui.wsgi:app` for Gunicorn,
+`webui.webdav_server:create_app()` for WebDAV, and `python -m webui.sftp_server`
+if SFTP is enabled. Keep the existing runtime environment, file paths, and
+service options. Add the GLACIER roots, refresh their formula-mass indexes,
+reload systemd, and restart the affected services.
+
+Verify both model pages over HTTPS, the unauthenticated admin redirect,
+the WebDAV authentication challenge, and the rejection of WebDAV writes.
+With public and NIST-authorized accounts, verify lookup, download, and file
+access for each model. Use fresh retrieval jobs after upgrading from
+a version that did not attach authorization to results.

@@ -338,7 +338,7 @@
             <canvas id="chart-requests" height="200"></canvas>
         </div>
         <div class="chart-card">
-            <h3>User actions</h3>
+            <h3 id="actions-title">User actions</h3>
             <div class="table-wrap" style="margin-bottom:0;">
                 <table class="top-table" id="actions-table">
                     <thead>
@@ -356,7 +356,7 @@
 
     {% if geoip_available %}
     <div class="map-card">
-        <h3>Visitor map</h3>
+        <h3 id="geo-title">Visitor map</h3>
         <svg id="geo-map"></svg>
     </div>
     <div class="map-tooltip" id="map-tooltip"></div>
@@ -408,12 +408,77 @@
 
     const chartReq = new Chart(ctxReq, chartOpts('Requests', 'rgba(37,99,235,0.7)'));
     const chartIps = new Chart(ctxIps, chartOpts('Unique IPs', 'rgba(16,185,129,0.7)'));
+    const actionsTitle = document.getElementById('actions-title');
+    const requestBarColor = 'rgba(37,99,235,0.7)';
+    const selectedRequestBarColor = 'rgba(29,78,216,1)';
+    const mutedRequestBarColor = 'rgba(37,99,235,0.3)';
+    let selectedDay = null;
+    let rangeActions = [];
+    let statsRequestId = 0;
+    let actionsRequestId = 0;
+
+    function updateRequestSelection() {
+        const colors = chartReq.data.labels.map(day => selectedDay === null
+            ? requestBarColor
+            : day === selectedDay ? selectedRequestBarColor : mutedRequestBarColor);
+        const dataset = chartReq.data.datasets[0];
+        dataset.backgroundColor = colors;
+        dataset.hoverBackgroundColor = colors;
+        chartReq.update('none');
+        actionsTitle.textContent = selectedDay === null
+            ? 'User actions' : `User actions — ${selectedDay} (UTC)`;
+    }
+
+    chartReq.options.onHover = (_event, elements) => {
+        ctxReq.canvas.style.cursor = elements.length ? 'pointer' : 'default';
+    };
+    chartReq.options.onClick = (_event, elements) => {
+        if (!elements.length) return;
+        const day = chartReq.data.labels[elements[0].index];
+        if (!day) return;
+
+        actionsRequestId += 1;
+        if (selectedDay === day) {
+            selectedDay = null;
+            updateRequestSelection();
+            updateActionsTable(rangeActions);
+            {% if geoip_available %}
+            selectGeoDay(null);
+            {% endif %}
+            return;
+        }
+
+        selectedDay = day;
+        updateRequestSelection();
+        {% if geoip_available %}
+        selectGeoDay(day);
+        {% endif %}
+        showActionsMessage('Loading…');
+        const requestId = actionsRequestId;
+        fetch('/admin/api/actions?day=' + encodeURIComponent(day))
+            .then(r => {
+                if (!r.ok) throw new Error('Failed to load daily actions');
+                return r.json();
+            })
+            .then(data => {
+                if (requestId === actionsRequestId && selectedDay === day)
+                    updateActionsTable(data.top_actions);
+            })
+            .catch(() => {
+                if (requestId === actionsRequestId && selectedDay === day)
+                    showActionsMessage('Unable to load actions for this day.');
+            });
+    };
 
     // ── D3 + Natural Earth map (no tile server, geopolitically neutral) ──
     {% if geoip_available %}
     const svgEl  = document.getElementById('geo-map');
+    const geoTitle = document.getElementById('geo-title');
     const tooltip = document.getElementById('map-tooltip');
     let geoPoints = [];
+    let rangeGeoPoints = [];
+    let rangeGeoError = false;
+    let geoRequestId = 0;
     let projection, pathFn, svgSel;
 
     function buildMap(world) {
@@ -441,8 +506,9 @@
         if (!svgSel || !projection) return;
         svgSel.selectAll('.dot').remove();
         if (!geoPoints.length) return;
-        const maxCount = d3.max(geoPoints, d => d.count) || 1;
-        const r = d3.scaleSqrt().domain([1, maxCount]).range([4, 20]);
+        // Keep single-count dots at the minimum radius, even when all counts are 1.
+        const maxCount = Math.max(2, d3.max(geoPoints, d => d.count) || 1);
+        const r = d3.scaleSqrt().domain([1, maxCount]).range([2, 10]);
 
         svgSel.selectAll('.dot')
             .data(geoPoints)
@@ -458,6 +524,34 @@
                 tooltip.textContent = `${d.country || 'Unknown'}: ${d.count} request(s)`;
             })
             .on('mouseleave', () => { tooltip.style.display = 'none'; });
+    }
+
+    function selectGeoDay(day) {
+        const requestId = ++geoRequestId;
+        if (day === null) {
+            geoTitle.textContent = rangeGeoError ? 'Visitor map (unavailable)' : 'Visitor map';
+            geoPoints = rangeGeoPoints;
+            renderDots();
+            return;
+        }
+
+        geoTitle.textContent = `Visitor map — ${day} (UTC)`;
+        geoPoints = [];
+        renderDots();
+        fetch('/admin/api/geo?day=' + encodeURIComponent(day))
+            .then(r => {
+                if (!r.ok) throw new Error('Failed to load daily visitor map');
+                return r.json();
+            })
+            .then(data => {
+                if (requestId !== geoRequestId || selectedDay !== day) return;
+                geoPoints = data.points || [];
+                renderDots();
+            })
+            .catch(() => {
+                if (requestId === geoRequestId && selectedDay === day)
+                    geoTitle.textContent = `Visitor map — ${day} (UTC) (unavailable)`;
+            });
     }
 
     // Natural Earth 110m land polygons (small, ~100 kB, no political labels/tiles)
@@ -494,35 +588,77 @@
         ).join('');
     }
 
+    function showActionsMessage(message) {
+        const tbody = document.querySelector('#actions-table tbody');
+        tbody.innerHTML = '<tr><td colspan="3" style="color:#9ca3af;"></td></tr>';
+        tbody.querySelector('td').textContent = message;
+    }
+
     function escHtml(s) {
         return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     }
 
     // ── Load analytics ──────────────────────────────────────────────
     window.loadAnalytics = function(days) {
+        const requestId = ++statsRequestId;
+        actionsRequestId += 1;
+        selectedDay = null;
+        rangeActions = [];
+        chartReq.data.labels = [];
+        chartReq.data.datasets[0].data = [];
+        updateRequestSelection();
+        showActionsMessage('Loading…');
+        {% if geoip_available %}
+        geoRequestId += 1;
+        rangeGeoPoints = [];
+        rangeGeoError = false;
+        geoPoints = [];
+        geoTitle.textContent = 'Visitor map';
+        renderDots();
+        {% endif %}
         fetch('/admin/api/stats?days=' + days)
-            .then(r => r.json())
+            .then(r => {
+                if (!r.ok) throw new Error('Failed to load analytics');
+                return r.json();
+            })
             .then(data => {
-                if (data.error) return;
+                if (requestId !== statsRequestId) return;
                 chartReq.data.labels = data.daily.map(d => d.day);
                 chartReq.data.datasets[0].data = data.daily.map(d => d.requests);
-                chartReq.update();
+                updateRequestSelection();
                 chartIps.data.labels = data.daily.map(d => d.day);
                 chartIps.data.datasets[0].data = data.daily.map(d => d.unique_ips);
                 chartIps.update();
-                updateActionsTable(data.top_actions);
+                rangeActions = data.top_actions;
+                updateActionsTable(rangeActions);
                 updateTable('top-countries-table', data.top_countries, 'country', 'count');
             })
-            .catch(() => {});
+            .catch(() => {
+                if (requestId === statsRequestId)
+                    showActionsMessage('Unable to load analytics.');
+            });
 
         {% if geoip_available %}
         fetch('/admin/api/geo?days=' + days)
-            .then(r => r.json())
-            .then(data => {
-                geoPoints = data.points || [];
-                renderDots();
+            .then(r => {
+                if (!r.ok) throw new Error('Failed to load visitor map');
+                return r.json();
             })
-            .catch(() => {});
+            .then(data => {
+                if (requestId !== statsRequestId) return;
+                rangeGeoPoints = data.points || [];
+                rangeGeoError = false;
+                if (selectedDay === null) {
+                    geoPoints = rangeGeoPoints;
+                    renderDots();
+                }
+            })
+            .catch(() => {
+                if (requestId !== statsRequestId) return;
+                rangeGeoError = true;
+                if (selectedDay === null)
+                    geoTitle.textContent = 'Visitor map (unavailable)';
+            });
         {% endif %}
     };
 

@@ -21,6 +21,10 @@ Environment="ICEBERG_ADMIN_EMAILS=admin@example.com"
 # Optional NIST'23 atlas tree. Only visible to admin and authorized_user roles.
 # Environment="MSPRED_ATLAS_DIR_NIST=/path/to/atlas_nist"
 
+# Optional GLACIER (beta) atlas trees exposed under /glacier/public and /glacier/nist23.
+# Environment="GLACIER_ATLAS_DIR=/path/to/glacier_atlas"
+# Environment="GLACIER_ATLAS_DIR_NIST=/path/to/glacier_atlas_nist23"
+
 # SFTP listener. Port 2222 avoids replacing the system SSH daemon.
 Environment="ICEBERG_SFTP_HOST=0.0.0.0"
 Environment="ICEBERG_SFTP_PORT=2222"

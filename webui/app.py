@@ -8,6 +8,7 @@ import tempfile
 import uuid
 import os
 import json
+import re
 import secrets
 import string
 import sys
@@ -15,13 +16,13 @@ import smtplib
 import sqlite3
 import ipaddress
 import functools
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from email.message import EmailMessage
 from dataclasses import dataclass, field
 from http.client import RemoteDisconnected
 from urllib.error import URLError
 
-from flask import Flask, render_template, request, send_file, flash, redirect, url_for, abort, jsonify, Response, stream_with_context, get_flashed_messages
+from flask import Flask, render_template, request, send_file, flash, redirect, url_for, abort, jsonify, Response, stream_with_context, get_flashed_messages, make_response
 from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -32,10 +33,12 @@ import yaml
 try:
     from .vfs import AtlasVirtualFS, VfsError, normalize_virtual_path
     from .webdav_session import register_session_auth
+    from .mgf_index import load_mgf_index as _load_mgf_index
     from .mass_search import mass_window, paths_in_mass_window
 except ImportError:  # pragma: no cover - direct execution from webui/
     from vfs import AtlasVirtualFS, VfsError, normalize_virtual_path
     from webdav_session import register_session_auth
+    from mgf_index import load_mgf_index as _load_mgf_index
     from mass_search import mass_window, paths_in_mass_window
 
 from ms_pred import common
@@ -69,6 +72,131 @@ NIST_ADDUCT_TO_DIR = (
     if NIST_MGF_DIR is not None
     else {}
 )
+
+# GLACIER atlas (second model / data source — beta)
+_GLACIER_DIR_ENV = os.environ.get("GLACIER_ATLAS_DIR", "")
+GLACIER_MGF_DIR: Path | None = Path(_GLACIER_DIR_ENV) if _GLACIER_DIR_ENV else None
+GLACIER_ADDUCT_TO_DIR = (
+    {
+        '[M+H]+': GLACIER_MGF_DIR / 'h_plus_out_mgf',
+        '[M-H]-': GLACIER_MGF_DIR / 'h_minus_out_mgf',
+    }
+    if GLACIER_MGF_DIR is not None
+    else {}
+)
+
+_GLACIER_NIST_DIR_ENV = os.environ.get("GLACIER_ATLAS_DIR_NIST", "")
+GLACIER_NIST_MGF_DIR: Path | None = Path(_GLACIER_NIST_DIR_ENV) if _GLACIER_NIST_DIR_ENV else None
+GLACIER_NIST_ADDUCT_TO_DIR = (
+    {
+        '[M+H]+': GLACIER_NIST_MGF_DIR / 'h_plus_out_mgf',
+        '[M-H]-': GLACIER_NIST_MGF_DIR / 'h_minus_out_mgf',
+    }
+    if GLACIER_NIST_MGF_DIR is not None
+    else {}
+)
+
+DEFAULT_MODEL = "iceberg"
+MODEL_ORDER = ("iceberg", "glacier")
+MODEL_CONFIGS: Dict[str, Dict[str, Any]] = {
+    "iceberg": {
+        "id": "iceberg",
+        "name": "ICEBERG",
+        "menu_name": "ICEBERG 2.0",
+        "full_name": (
+            "Inferring Collision-induced-dissociation by Estimating "
+            "Breakage Events and Reconstructing their Graphs"
+        ),
+        "words": [
+            ("I", "nferring\u00a0"),
+            ("C", "ollision-induced-dissociation by\u00a0"),
+            ("E", "stimating\u00a0"),
+            ("B", "reakage\u00a0"),
+            ("E", "vents and\u00a0"),
+            ("R", "econstructing their\u00a0"),
+            ("G", "raphs"),
+        ],
+        "is_beta": False,
+        "beta_note": "",
+        "tagline": "everyday in-silico fragmentation",
+        "paper_url": "https://www.biorxiv.org/content/10.1101/2025.05.28.656653",
+    },
+    "glacier": {
+        "id": "glacier",
+        "name": "GLACIER",
+        "menu_name": "GLACIER",
+        "full_name": (
+            "Graph Learning of Atomic Component Instances "
+            "via End-to-end Recognition"
+        ),
+        "words": [
+            ("G", "raph\u00a0"),
+            ("L", "earning of\u00a0"),
+            ("A", "tomic\u00a0"),
+            ("C", "omponent\u00a0"),
+            ("I", "nstances via\u00a0"),
+            ("E", "nd-to-end\u00a0"),
+            ("R", "ecognition"),
+        ],
+        "is_beta": True,
+        "beta_note": (
+            "The GLACIER atlas is currently in beta; predicted spectra and atlas "
+            "coverage are subject to change."
+        ),
+        "tagline": "new state-of-the-art",
+        "paper_url": "https://arxiv.org/abs/2606.29161",
+    },
+}
+
+
+def normalize_model(model: Any) -> str:
+    """Normalize a model identifier to a supported model key."""
+    if not model:
+        return DEFAULT_MODEL
+    key = str(model).strip().lower()
+    return key if key in MODEL_CONFIGS else DEFAULT_MODEL
+
+
+def get_model_config(model: Any = DEFAULT_MODEL) -> Dict[str, Any]:
+    return MODEL_CONFIGS[normalize_model(model)]
+
+
+def _adduct_dirs_from_base(base_dir: Path | None) -> Dict[str, Path]:
+    if base_dir is None:
+        return {}
+    return {
+        '[M+H]+': base_dir / 'h_plus_out_mgf',
+        '[M-H]-': base_dir / 'h_minus_out_mgf',
+    }
+
+
+def get_adduct_dirs(model: Any = DEFAULT_MODEL) -> Dict[str, Path]:
+    key = normalize_model(model)
+    if key == "glacier":
+        if GLACIER_ADDUCT_TO_DIR:
+            return GLACIER_ADDUCT_TO_DIR
+        return _adduct_dirs_from_base(GLACIER_MGF_DIR)
+    return ADDUCT_TO_DIR
+
+
+def get_nist_adduct_dirs(model: Any = DEFAULT_MODEL) -> Dict[str, Path]:
+    key = normalize_model(model)
+    if key == "glacier":
+        if GLACIER_NIST_MGF_DIR is None:
+            return {}
+        return GLACIER_NIST_ADDUCT_TO_DIR or _adduct_dirs_from_base(GLACIER_NIST_MGF_DIR)
+    if NIST_MGF_DIR is None:
+        return {}
+    return NIST_ADDUCT_TO_DIR or _adduct_dirs_from_base(NIST_MGF_DIR)
+
+
+def _model_template_context(model: Any = DEFAULT_MODEL) -> Dict[str, Any]:
+    key = normalize_model(model)
+    return {
+        "active_model": key,
+        "model_config": MODEL_CONFIGS[key],
+        "available_models": [MODEL_CONFIGS[m] for m in MODEL_ORDER],
+    }
 
 # Internal-user store (YAML file: email -> nested record with password hash + role)
 ICEBERG_USERS_FILE: Path | None = (
@@ -152,43 +280,62 @@ def round_ev(ev: Any) -> int:
     return int(round(float(ev)))
 
 
-def get_formula_subdir(formula: str, adduct='[M+H]+') -> Path:
+def get_formula_subdir(formula: str, adduct='[M+H]+', model: str = DEFAULT_MODEL) -> Path:
     """
     Wrapper around common.get_formula_subdir to return a Path (public atlas).
     """
+    adduct_dirs = get_adduct_dirs(model)
+    if adduct not in adduct_dirs:
+        model_name = get_model_config(model)["name"]
+        raise FileNotFoundError(f"{model_name} atlas is not configured for adduct {adduct}.")
     subdir = common.get_formula_subdir(formula)
-    return ADDUCT_TO_DIR[adduct] / subdir
+    return adduct_dirs[adduct] / subdir
 
 
-def get_mgf_path_for_formula(formula: str, adduct='[M+H]+') -> Path:
+def get_mgf_path_for_formula(formula: str, adduct='[M+H]+', model: str = DEFAULT_MODEL) -> Path:
     """
     Get the .mgf path for a given chemical formula (public atlas only).
     """
-    subdir = get_formula_subdir(formula, adduct)
+    subdir = get_formula_subdir(formula, adduct, model=model)
     mgf_path = subdir / f"{formula}.mgf"
     return mgf_path
+
+
+def _validate_formula(formula: str) -> None:
+    if not re.fullmatch(r"(?:[A-Z][a-z]?(?:[1-9][0-9]*)?)+", formula):
+        raise ValueError("Enter a valid chemical formula.")
+
+
+def _formula_file(root: Path, formula: str) -> Path | None:
+    _validate_formula(formula)
+    path = root / common.get_formula_subdir(formula) / f"{formula}.mgf"
+    if path.is_file() and path.resolve().is_relative_to(root.resolve()):
+        return path
+    return None
 
 
 def mgf_paths_for_formula(
     formula: str,
     adduct: str = '[M+H]+',
     include_nist: bool = False,
+    model: str = DEFAULT_MODEL,
 ) -> List[Path]:
     """
     Return ordered list of existing .mgf paths for a formula.
     Public atlas is always first; NIST atlas is appended when include_nist=True
-    and MSPRED_ATLAS_DIR_NIST is configured.
+    and the model's NIST atlas directory is configured.
     """
     paths: List[Path] = []
+    adduct_dirs = get_adduct_dirs(model)
+    if adduct in adduct_dirs:
+        pub_path = _formula_file(adduct_dirs[adduct], formula)
+        if pub_path is not None:
+            paths.append(pub_path)
 
-    pub_path = get_mgf_path_for_formula(formula, adduct)
-    if pub_path.exists():
-        paths.append(pub_path)
-
-    if include_nist and NIST_MGF_DIR is not None and adduct in NIST_ADDUCT_TO_DIR:
-        nist_subdir = common.get_formula_subdir(formula)
-        nist_path = NIST_ADDUCT_TO_DIR[adduct] / nist_subdir / f"{formula}.mgf"
-        if nist_path.exists():
+    nist_dirs = get_nist_adduct_dirs(model)
+    if include_nist and adduct in nist_dirs:
+        nist_path = _formula_file(nist_dirs[adduct], formula)
+        if nist_path is not None:
             paths.append(nist_path)
 
     return paths
@@ -308,22 +455,6 @@ def _canonicalize_smiles_safe(smi: str) -> str:
     if mol is None:
         return ""
     return Chem.MolToSmiles(mol)
-
-
-def _load_mgf_index(mgf_path: Path) -> Dict[str, List[List[int]]] | None:
-    """
-    Load the .idx sidecar for an MGF file, or return None if absent/unreadable.
-    The sidecar is produced by run_scripts/iceberg_atlas/04_build_index.py and
-    has the shape: { "<INCHIKEY>": [[byte_offset, block_length], ...], ... }.
-    """
-    idx_path = mgf_path.with_suffix(".mgf.idx")
-    if not idx_path.exists():
-        return None
-    try:
-        with open(idx_path, "r") as fh:
-            return json.load(fh)
-    except Exception:
-        return None
 
 
 def _parse_mgf_block_text(text: str) -> Tuple[Dict[str, str], np.ndarray] | Tuple[None, None]:
@@ -582,6 +713,7 @@ def load_library_spectra_grouped(
     mgf_path: Path,
     progress_cb=None,
     interested_ces=None,
+    model: str = DEFAULT_MODEL,
 ) -> Dict[str, Dict[str, Any]]:
     """
     Load predicted spectra from an .mgf file and group them by structure.
@@ -670,7 +802,8 @@ def load_library_spectra_grouped(
 
         if progress_cb and (idx % 25 == 0 or idx == total):
             pct = int(idx / total * 80 + 20)
-            progress_cb("load_mgf", pct, f"Translating ICEBERG spectra ({idx}/{total})")
+            model_name = get_model_config(model)["name"]
+            progress_cb("load_mgf", pct, f"Translating {model_name} spectra ({idx}/{total})")
 
     # build CompositeMassSpec objects
     for v in grouped.values():
@@ -692,11 +825,11 @@ def _massspec_to_peak_objects(ms: MassSpec) -> List[Tuple]:
     mzs = ms.masses
     intens = ms.intens
 
-    # Fragment indices (for ICEBERG explanations)
+    # Fragment indices (for model fragment explanations)
     int_frags = ms.int_frags
     if int_frags is not None:
         try:
-            int_frags = np.asarray(int_frags, dtype=int)
+            int_frags = np.asarray(int_frags, dtype=object)
             if int_frags.shape != mzs.shape:
                 # shape mismatch – ignore fragment info rather than misalign
                 int_frags = None
@@ -840,6 +973,7 @@ def retrieve_candidates(
     precursor_mz: float | None = None,
     candidate_paths: List[Path] | None = None,
     search_summary: Dict[str, Any] | None = None,
+    model: str = DEFAULT_MODEL,
 ) -> List[Dict[str, Any]]:
     """
     Rank all structures from a formula or an explicit set of atlas files.
@@ -887,13 +1021,19 @@ def retrieve_candidates(
     if progress_cb:
         progress_cb("load_mgf", 2, "Loading predicted spectra (.mgf)")
 
+    model = normalize_model(model)
+    model_name = get_model_config(model)["name"]
+
     if candidate_paths is None:
-        candidate_paths = mgf_paths_for_formula(formula, adduct, include_nist)
+        adduct_dirs = get_adduct_dirs(model)
+        if not adduct_dirs:
+            raise FileNotFoundError(f"{model_name} atlas directory is not configured on this server.")
+        candidate_paths = mgf_paths_for_formula(formula, adduct, include_nist, model=model)
         if not candidate_paths:
-            raise FileNotFoundError(f"No atlas spectra found for formula {formula} / {adduct}.")
+            raise FileNotFoundError(f"No {model_name} atlas spectra found for formula {formula} / {adduct}.")
     lib_grouped = {}
     for file_idx, mgf_path in enumerate(candidate_paths, start=1):
-        grouped = load_library_spectra_grouped(mgf_path, None, all_ces)
+        grouped = load_library_spectra_grouped(mgf_path, None, all_ces, model=model)
         # Public files are first; their structures take priority on collision.
         for key, info in grouped.items():
             lib_grouped.setdefault(key, info)
@@ -1095,6 +1235,7 @@ class JobState:
     )
     result_context: dict | None = None
     error: str | None = None
+    nist_user: str | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -1104,6 +1245,7 @@ class JobState:
             "progress": self.progress,
             "result_context": self.result_context,
             "error": self.error,
+            "nist_user": self.nist_user,
         }
 
     @classmethod
@@ -1123,6 +1265,8 @@ class JobState:
         )
         js.result_context = data.get("result_context")
         js.error = data.get("error")
+        # Older jobs did not record whether they included restricted spectra.
+        js.nist_user = data["nist_user"]
         return js
 
 
@@ -1486,6 +1630,13 @@ def _analytics_day(ts: str) -> Optional[str]:
     if not ts or len(ts) < 10:
         return None
     return ts[:10]
+
+
+def _valid_analytics_day(day: str) -> bool:
+    try:
+        return len(day) == 10 and date.fromisoformat(day).isoformat() == day
+    except ValueError:
+        return False
 
 
 def _analytics_cache_get(kind: str, window: str) -> Optional[Dict[str, Any]]:
@@ -1966,7 +2117,12 @@ def change_password():
     return render_template("change_password.html", errors=errors, success=success)
 
 
-def _atlas_vfs() -> AtlasVirtualFS:
+def _atlas_vfs(model: str = DEFAULT_MODEL) -> AtlasVirtualFS:
+    key = normalize_model(model)
+    if key == "glacier":
+        if GLACIER_MGF_DIR is None:
+            abort(404)
+        return AtlasVirtualFS(GLACIER_MGF_DIR, GLACIER_NIST_MGF_DIR)
     return AtlasVirtualFS(BASE_MGF_DIR, NIST_MGF_DIR)
 
 
@@ -1974,16 +2130,17 @@ def _files_include_nist() -> bool:
     return current_user.is_authenticated and current_user.can_access_nist
 
 
-def _files_breadcrumbs(vpath: str) -> List[Dict[str, str]]:
+def _files_breadcrumbs(vpath: str, model: str = DEFAULT_MODEL) -> List[Dict[str, str]]:
     normalized = normalize_virtual_path(vpath)
-    crumbs = [{"name": "Files", "url": url_for("files_browser")}]
+    model_kwargs = {"model": model} if model != DEFAULT_MODEL else {}
+    crumbs = [{"name": "Files", "url": url_for("files_browser", **model_kwargs)}]
     parts = [part for part in normalized.parts if part != "/"]
     for idx, part in enumerate(parts, start=1):
         crumb_path = "/".join(parts[:idx])
         crumbs.append(
             {
                 "name": part,
-                "url": url_for("files_browser", vpath=crumb_path),
+                "url": url_for("files_browser", vpath=crumb_path, **model_kwargs),
             }
         )
     return crumbs
@@ -1993,8 +2150,9 @@ def _files_breadcrumbs(vpath: str) -> List[Dict[str, str]]:
 @app.route("/files/<path:vpath>", strict_slashes=False)
 @login_required
 def files_browser(vpath: str):
+    model = normalize_model(request.args.get("model"))
     vpath = "/" + (vpath or "").strip("/")
-    fs = _atlas_vfs()
+    fs = _atlas_vfs(model)
     try:
         normalized = normalize_virtual_path(vpath)
         entries = fs.listdir(normalized, include_nist=_files_include_nist())
@@ -2009,15 +2167,17 @@ def files_browser(vpath: str):
         current_path=str(normalized),
         current_entry=stat_entry,
         entries=entries,
-        breadcrumbs=_files_breadcrumbs(str(normalized)),
+        breadcrumbs=_files_breadcrumbs(str(normalized), model=model),
+        **_model_template_context(model),
     )
 
 
 @app.route("/files/download/<path:vpath>")
 @login_required
 def files_download(vpath: str):
+    model = normalize_model(request.args.get("model"))
     vpath = "/" + (vpath or "").strip("/")
-    fs = _atlas_vfs()
+    fs = _atlas_vfs(model)
     try:
         normalized = normalize_virtual_path(vpath)
         real_path = fs.resolve_real_path(normalized, include_nist=_files_include_nist())
@@ -2385,14 +2545,60 @@ def admin_api_stats():
         conn.close()
 
 
+@app.route("/admin/api/actions")
+@admin_required
+def admin_api_actions():
+    """Return request and distinct-visitor counts for each action on one UTC day."""
+    day = request.args.get("day", "")
+    if not _valid_analytics_day(day):
+        return jsonify({"error": "day must be a valid YYYY-MM-DD date"}), 400
+
+    _ensure_analytics_schema()
+    _maybe_start_analytics_refresh(force=True)
+    cached = _analytics_cache_get("actions", day)
+    if cached is not None:
+        return jsonify(cached)
+
+    conn = _analytics_conn()
+    if conn is None:
+        return jsonify({"error": "Analytics DB not configured"}), 503
+    try:
+        rows = conn.execute(
+            """SELECT action, SUM(requests) AS request_count,
+                      COUNT(DISTINCT CASE WHEN ip != '' THEN ip END) AS visitors
+               FROM analytics_action_day_ip
+               WHERE day = ?
+               GROUP BY action
+               ORDER BY request_count DESC, action""",
+            (day,),
+        ).fetchall()
+        payload = {
+            "day": day,
+            "top_actions": [
+                {"action": action, "count": count, "visitors": visitors}
+                for action, count, visitors in rows
+            ],
+            "cached_seconds": _ANALYTICS_CACHE_TTL_SECONDS,
+        }
+        _analytics_cache_set("actions", day, payload)
+        return jsonify(payload)
+    finally:
+        conn.close()
+
+
 @app.route("/admin/api/geo")
 @admin_required
 def admin_api_geo():
     """Return aggregated geo points [{lat, lon, country, count}] for the map."""
+    day = request.args.get("day")
+    if day is not None and not _valid_analytics_day(day):
+        return jsonify({"error": "day must be a valid YYYY-MM-DD date"}), 400
     _ensure_analytics_schema()
     _maybe_start_analytics_refresh(force=True)
     window = _analytics_window_arg()
-    cached = _analytics_cache_get("geo", window)
+    cache_kind = "geo-day" if day is not None else "geo"
+    cache_value = day if day is not None else window
+    cached = _analytics_cache_get(cache_kind, cache_value)
     if cached is not None:
         return jsonify(cached)
 
@@ -2401,7 +2607,17 @@ def admin_api_geo():
         return jsonify({"error": "Analytics DB not configured"}), 503
     try:
         cutoff_day = _analytics_cutoff_day(window)
-        if cutoff_day is None:
+        if day is not None:
+            cur = conn.execute(
+                """SELECT g.lat, g.lon, g.country, SUM(a.requests) AS n
+                   FROM analytics_day_ip a JOIN ip_geo g ON a.ip = g.ip
+                   WHERE a.day = ?
+                     AND g.lat IS NOT NULL AND g.lon IS NOT NULL
+                   GROUP BY a.ip
+                   ORDER BY n DESC""",
+                (day,),
+            )
+        elif cutoff_day is None:
             cur = conn.execute(
                 """SELECT g.lat, g.lon, g.country, SUM(a.requests) AS n
                    FROM analytics_day_ip a JOIN ip_geo g ON a.ip = g.ip
@@ -2424,11 +2640,11 @@ def admin_api_geo():
         aggregate_state = _analytics_aggregate_state(conn)
         payload = {
             "points": points,
-            "window": window,
             "cached_seconds": _ANALYTICS_CACHE_TTL_SECONDS,
             "aggregate": aggregate_state,
         }
-        _analytics_cache_set("geo", window, payload)
+        payload["day" if day is not None else "window"] = cache_value
+        _analytics_cache_set(cache_kind, cache_value, payload)
         return jsonify(payload)
     finally:
         conn.close()
@@ -2441,6 +2657,7 @@ def index():
     adduct = "[M+H]+"
     preloaded_spectra = []  # for rendering spectrum blocks from form data
     retrieval_data = None
+    active_model = normalize_model(request.args.get("model") or request.form.get("model"))
 
     return render_template(
         "index.html",
@@ -2449,6 +2666,7 @@ def index():
         adduct=adduct,
         preloaded_spectra=preloaded_spectra,
         retrieval_data=retrieval_data,
+        **_model_template_context(active_model),
     )
 
 
@@ -2689,13 +2907,12 @@ def load_example_ms():
 def api_retrieve_start():
     _cleanup_old_jobs()
 
-    # Create job
-    job_id = uuid.uuid4().hex
-    _job_create(job_id, status="queued", message="Queued")
-
     # Capture whether the user is authenticated (for NIST access).
     # current_user is request-scoped; capture here before the thread starts.
     include_nist: bool = current_user.is_authenticated and current_user.can_access_nist
+    job_id = uuid.uuid4().hex
+    _job_create(job_id, status="queued", message="Queued",
+                nist_user=current_user.get_id() if include_nist else None)
 
     # Capture the request payload (we will re-use your existing parsing logic)
     # Use request.form and request.files similarly to your current index() POST handler
@@ -2706,6 +2923,10 @@ def api_retrieve_start():
             _job_set(job_id, status="running", message="Starting")
 
             # Reconstruct key values from form_data
+            model = normalize_model(form_data.get("model", [DEFAULT_MODEL])[0])
+            model_name = get_model_config(model)["name"]
+            adduct_dirs = get_adduct_dirs(model)
+            nist_dirs = get_nist_adduct_dirs(model)
             formula = (form_data.get("formula", [""])[0] or "").strip()
             adduct = (form_data.get("adduct", ["[M+H]+"])[0] or "[M+H]+").strip()
             search_mode = form_data.get("search_mode", ["formula"])[0]
@@ -2714,7 +2935,7 @@ def api_retrieve_start():
             mass_ppm = form_data.get("mass_ppm", ["5"])[0]
             precursor_mz = None
             candidate_paths = None
-            search_summary = {"mode": search_mode}
+            search_summary = {"mode": search_mode, "model": model}
 
             spectrum_texts = [s for s in form_data.get("spectrum_text", [])]
             spectrum_nces = [s for s in form_data.get("spectrum_nce", [])]
@@ -2724,17 +2945,17 @@ def api_retrieve_start():
             ignore_precursor = "ignore_precursor" in form_data
             apply_denoise = "apply_denoise" in form_data
 
-            if adduct not in common.ion2mass:
-                raise ValueError(
-                    f"Unknown adduct: {adduct}. This adduct type is not supported by ICEBERG."
-                )
+            if not adduct_dirs:
+                raise FileNotFoundError(f"{model_name} atlas directory is not configured on this server.")
+            if adduct not in adduct_dirs or adduct not in common.ion2mass:
+                raise ValueError(f"Unsupported adduct {adduct} for {model_name}.")
 
             if search_mode == "mass":
                 lower, upper, precursor_mz = mass_window(query_mass, mass_ppm, mass_type, adduct)
-                _job_update_progress(job_id, "load_mgf", 0, "Finding atlas formulas in the mass window (first search builds an index)")
-                matches = paths_in_mass_window(ADDUCT_TO_DIR[adduct], lower, upper)
-                if include_nist and adduct in NIST_ADDUCT_TO_DIR:
-                    matches += paths_in_mass_window(NIST_ADDUCT_TO_DIR[adduct], lower, upper)
+                _job_update_progress(job_id, "load_mgf", 0, f"Finding {model_name} atlas formulas in the mass window (first search builds an index)")
+                matches = paths_in_mass_window(adduct_dirs[adduct], lower, upper)
+                if include_nist and adduct in nist_dirs and nist_dirs[adduct].is_dir():
+                    matches += paths_in_mass_window(nist_dirs[adduct], lower, upper)
                 candidate_paths = [path for _, path in matches]
                 search_summary.update(
                     mass=float(query_mass), mass_type=mass_type, ppm=float(mass_ppm),
@@ -2745,6 +2966,7 @@ def api_retrieve_start():
             elif search_mode == "formula":
                 if not formula:
                     raise ValueError("Chemical formula is required.")
+                _validate_formula(formula)
                 precursor_mz = common.formula_mass(formula) + common.ion2mass[adduct]
             else:
                 raise ValueError("Search mode must be formula or mass.")
@@ -2876,11 +3098,13 @@ def api_retrieve_start():
                 precursor_mz=precursor_mz,
                 candidate_paths=candidate_paths,
                 search_summary=search_summary,
+                model=model,
             )
 
             # Build retrieval_data for mirror plots
             exp_payload = serialize_user_specs_for_frontend(user_specs, stepped_mode=stepped_mode)
             retrieval_data = {
+                "model": model,
                 "exp_spectra": exp_payload,
                 "hits": hits,
                 "stepped_mode": stepped_mode,
@@ -2911,6 +3135,7 @@ def api_retrieve_start():
             )
 
             ctx = {
+                "model": model,
                 "results": hits,
                 "formula": formula,
                 "search_mode": search_mode,
@@ -2933,10 +3158,18 @@ def api_retrieve_start():
     return jsonify({"job_id": job_id})
 
 
+def _can_read_job(job: JobState) -> bool:
+    return job.nist_user is None or (
+        current_user.is_authenticated
+        and current_user.can_access_nist
+        and current_user.get_id() == job.nist_user
+    )
+
+
 @app.route("/api/retrieve_progress/<job_id>", methods=["GET"])
 def api_retrieve_progress(job_id: str):
     js = _job_get(job_id)
-    if not js:
+    if not js or not _can_read_job(js):
         return jsonify({"error": "job_not_found"}), 404
     return jsonify({
         "status": js.status,
@@ -2952,6 +3185,8 @@ def retrieval_result(job_id: str):
     if not js:
         flash("Result not found (job expired). Please run retrieval again.", "warning")
         return redirect(url_for("index"))
+    if not _can_read_job(js):
+        abort(404)
 
     if js.status == "error":
         flash(f"Retrieval failed: {js.error}", "danger")
@@ -2962,11 +3197,12 @@ def retrieval_result(job_id: str):
         return redirect(url_for("index"))
 
     ctx = js.result_context
+    active_model = normalize_model(ctx.get("model"))
 
     if 'warning_msg' in ctx["retrieval_data"] and ctx["retrieval_data"]['warning_msg']:
         flash(ctx["retrieval_data"]['warning_msg'], "warning")
 
-    return render_template(
+    response = make_response(render_template(
         "index.html",
         results=ctx["results"],
         formula=ctx["formula"],
@@ -2977,7 +3213,11 @@ def retrieval_result(job_id: str):
         adduct=ctx["adduct"],
         preloaded_spectra=ctx["preloaded_spectra"],
         retrieval_data=ctx["retrieval_data"],
-    )
+        **_model_template_context(active_model),
+    ))
+    if js.nist_user is not None:
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.route("/download_mgf")
@@ -2985,23 +3225,39 @@ def download_mgf():
     """
     Download the .mgf file for a given formula.
     Authenticated internal users also get NIST'23 structures concatenated.
-    Usage: /download_mgf?formula=CH9N3O9S4
+    Usage: /download_mgf?formula=CH9N3O9S4&model=glacier
     """
+    model = normalize_model(request.args.get("model"))
+    model_name = get_model_config(model)["name"]
+    adduct_dirs = get_adduct_dirs(model)
     formula = request.args.get("formula", "").strip()
     adduct = request.args.get("adduct", "[M+H]+").strip()
-    if adduct not in ADDUCT_TO_DIR:
-        adduct = "[M+H]+"
+
+    redirect_target = url_for("index", model=model) if model != DEFAULT_MODEL else url_for("index")
 
     if not formula:
         flash("Chemical formula is required to download MGF.", "danger")
-        return redirect(url_for("index"))
+        return redirect(redirect_target)
+
+    if not adduct_dirs:
+        flash(f"{model_name} atlas is not configured on this server.", "danger")
+        return redirect(redirect_target)
+    if adduct not in adduct_dirs:
+        if model != DEFAULT_MODEL:
+            flash(f"Unsupported adduct {adduct} for {model_name}.", "danger")
+            return redirect(redirect_target)
+        adduct = "[M+H]+"
 
     include_nist: bool = current_user.is_authenticated and current_user.can_access_nist
-    paths = mgf_paths_for_formula(formula, adduct, include_nist=include_nist)
+    try:
+        paths = mgf_paths_for_formula(formula, adduct, include_nist=include_nist, model=model)
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        return redirect(redirect_target)
 
     if not paths:
-        flash(f"MGF file not found for formula {formula}.", "danger")
-        return redirect(url_for("index"))
+        flash(f"{model_name} MGF file not found for formula {formula}.", "danger")
+        return redirect(redirect_target)
 
     # Single public file — stream directly (most common case, zero-copy)
     if len(paths) == 1:
@@ -3163,24 +3419,41 @@ def api_query_smiles():
     Returns JSON with canonical_smiles, formula, inchikey, adduct, instrument,
     requested_nce, requested_ce_ev, matched_ce_ev, available_ces, pred_spectrum.
     """
+    model = normalize_model(request.args.get("model"))
+    model_name = get_model_config(model)["name"]
+    adduct_dirs = get_adduct_dirs(model)
+    nist_dirs = get_nist_adduct_dirs(model)
     smiles = (request.args.get("smiles") or "").strip()
-    instrument = common.normalize_instrument(request.args.get("instrument") or "Orbitrap")
-    adduct = (request.args.get("adduct") or common.default_adduct_for_instrument(instrument)).strip()
-    nce_raw = request.args.get("nce", "50")
+    instrument = (request.args.get("instrument") or "Orbitrap").strip()
+    normalize_instrument = getattr(common, "normalize_instrument", None)
+    if normalize_instrument is not None:
+        instrument = normalize_instrument(instrument)
+    is_gc_instrument = getattr(common, "is_gc_instrument", None)
+    is_gc = is_gc_instrument(instrument) if is_gc_instrument else instrument.upper() == "GC"
+    adduct = (request.args.get("adduct") or ("[M]+" if is_gc else "[M+H]+")).strip()
+    nce_raw = request.args.get("nce", "70" if is_gc else "50")
     ce_mode = (request.args.get("ce_mode") or "").strip().lower()
     if not ce_mode:
-        ce_mode = "ev" if common.is_gc_instrument(instrument) else "nce"
+        ce_mode = "ev" if is_gc else "nce"
 
     if not smiles:
         return jsonify({"error": "Missing 'smiles'"}), 400
 
-    if adduct not in ADDUCT_TO_DIR:
+    if not adduct_dirs:
         return jsonify({
-            "error": f"Unsupported adduct '{adduct}'. Supported: {list(ADDUCT_TO_DIR.keys())}"
+            "error": f"{model_name} atlas is not configured on this server.",
+            "model": model,
+        }), 503
+
+    if adduct not in adduct_dirs:
+        return jsonify({
+            "error": f"Unsupported adduct '{adduct}'. Supported: {list(adduct_dirs.keys())}"
         }), 400
 
     try:
         nce = float(nce_raw)
+        if not np.isfinite(nce):
+            raise ValueError
     except ValueError:
         return jsonify({"error": f"Invalid nce '{nce_raw}'"}), 400
 
@@ -3190,15 +3463,20 @@ def api_query_smiles():
         return jsonify({"error": str(e)}), 400
 
     formula = keys["formula"]
+    try:
+        _validate_formula(formula)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
     canonical_smiles = keys["canonical_smiles"]
     inchikey = keys["inchikey"]
     include_nist: bool = current_user.is_authenticated and current_user.can_access_nist
 
     # Collect all atlas paths for this formula/adduct (public, then NIST if authed)
-    mgf_paths = mgf_paths_for_formula(formula, adduct, include_nist=include_nist)
+    mgf_paths = mgf_paths_for_formula(formula, adduct, include_nist=include_nist, model=model)
     if not mgf_paths:
         return jsonify({
-            "error": f"No predicted spectra found for formula {formula}",
+            "error": f"No {model_name} predicted spectra found for formula {formula}",
+            "model": model,
             "formula": formula,
             "canonical_smiles": canonical_smiles,
             "inchikey": inchikey,
@@ -3208,7 +3486,7 @@ def api_query_smiles():
     # LC: NCE -> eV via precursor m/z. GC-EI: the control is already eV (default 70).
     try:
         precursor_mz = common.formula_mass(formula) + common.ion2mass[adduct]
-        if ce_mode == "ev" or common.is_gc_instrument(instrument):
+        if ce_mode == "ev" or is_gc:
             ce_ev = round_ev(nce)
         else:
             ce_ev = round_ev(common.nce_to_ev(nce, precursor_mz))
@@ -3227,15 +3505,15 @@ def api_query_smiles():
             break
 
     if not blocks:
-        if not include_nist and NIST_MGF_DIR is not None and adduct in NIST_ADDUCT_TO_DIR:
-            nist_subdir = common.get_formula_subdir(formula)
-            nist_mgf_path = NIST_ADDUCT_TO_DIR[adduct] / nist_subdir / f"{formula}.mgf"
-            if nist_mgf_path.exists() and inchikey_in_mgf(nist_mgf_path, inchikey):
+        if not include_nist and adduct in nist_dirs:
+            nist_mgf_path = _formula_file(nist_dirs[adduct], formula)
+            if nist_mgf_path is not None and inchikey_in_mgf(nist_mgf_path, inchikey):
                 return jsonify({
                     "error": (
-                        "This structure is present in the NIST'23 atlas, "
+                        "This structure is present in the restricted NIST atlas, "
                         "which is available only to signed-in authorized users."
                     ),
+                    "model": model,
                     "formula": formula,
                     "canonical_smiles": canonical_smiles,
                     "inchikey": inchikey,
@@ -3243,7 +3521,8 @@ def api_query_smiles():
                     "requires_nist_access": True,
                 }), 403
         return jsonify({
-            "error": f"Structure not present in atlas for {formula} / {adduct}",
+            "error": f"Structure not present in {model_name} atlas for {formula} / {adduct}",
+            "model": model,
             "formula": formula,
             "canonical_smiles": canonical_smiles,
             "inchikey": inchikey,
@@ -3272,6 +3551,7 @@ def api_query_smiles():
     pred_spectrum = payload_list[0] if payload_list else None
 
     return jsonify({
+        "model": model,
         "formula": formula,
         "canonical_smiles": canonical_smiles,
         "inchikey": inchikey,

@@ -229,17 +229,33 @@ class ReadOnlyDAV:
         return self.app(environ, respond)
 
 
-def create_app(*, atlas_dir=None, nist_atlas_dir=None, users_file=None, admin_emails=None):
+def create_app(
+    *,
+    atlas_dir=None,
+    nist_atlas_dir=None,
+    glacier_atlas_dir=None,
+    glacier_nist_atlas_dir=None,
+    users_file=None,
+    admin_emails=None,
+):
     """Build the WSGI app; HTTPS is terminated by NGINX, backend is loopback-only."""
     atlas_dir = atlas_dir or os.environ.get("MSPRED_ATLAS_DIR")
     users_file = users_file or os.environ.get("ICEBERG_USERS_FILE")
     nist_atlas_dir = nist_atlas_dir or os.environ.get("MSPRED_ATLAS_DIR_NIST")
+    glacier_atlas_dir = glacier_atlas_dir or os.environ.get("GLACIER_ATLAS_DIR")
+    glacier_nist_atlas_dir = glacier_nist_atlas_dir or os.environ.get("GLACIER_ATLAS_DIR_NIST")
     if not atlas_dir or not users_file:
         raise RuntimeError("MSPRED_ATLAS_DIR and ICEBERG_USERS_FILE are required")
     if admin_emails is None:
         admin_emails = os.environ.get("ICEBERG_ADMIN_EMAILS", "").split(",")
+    vfs = AtlasVirtualFS(
+        atlas_dir,
+        nist_atlas_dir,
+        glacier_atlas_dir=glacier_atlas_dir,
+        glacier_nist_atlas_dir=glacier_nist_atlas_dir,
+    )
     config = {
-        "provider_mapping": {"/dav": AtlasDAVProvider(AtlasVirtualFS(atlas_dir, nist_atlas_dir))},
+        "provider_mapping": {"/dav": AtlasDAVProvider(vfs)},
         "iceberg": {
             "users_file": Path(users_file),
             "admin_emails": {email.strip().lower() for email in admin_emails if email.strip()},

@@ -393,7 +393,12 @@ async def _serve(args: argparse.Namespace) -> None:
 
     users_file = Path(args.users_file) if args.users_file else None
     admin_emails = _admin_emails_from_env()
-    vfs = AtlasVirtualFS(args.atlas_dir, args.nist_atlas_dir)
+    vfs = AtlasVirtualFS(
+        args.atlas_dir,
+        args.nist_atlas_dir,
+        glacier_atlas_dir=args.glacier_atlas_dir or None,
+        glacier_nist_atlas_dir=args.glacier_nist_atlas_dir or None,
+    )
     host_keys = [args.host_key] if args.host_key else None
 
     await asyncssh.create_server(
@@ -414,6 +419,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--users-file", default=os.environ.get("ICEBERG_USERS_FILE", ""))
     parser.add_argument("--atlas-dir", default=os.environ.get("MSPRED_ATLAS_DIR", "/home/coley-group/atlas/"))
     parser.add_argument("--nist-atlas-dir", default=os.environ.get("MSPRED_ATLAS_DIR_NIST", ""))
+    parser.add_argument("--glacier-atlas-dir", default=os.environ.get("GLACIER_ATLAS_DIR", ""))
+    parser.add_argument("--glacier-nist-atlas-dir", default=os.environ.get("GLACIER_ATLAS_DIR_NIST", ""))
     return parser
 
 

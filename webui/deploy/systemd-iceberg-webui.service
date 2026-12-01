@@ -37,6 +37,10 @@ Environment="ICEBERG_ADMIN_EMAILS=admin@example.com"
 # Build in the ms-pred checkout: run_scripts/iceberg_atlas/01_generate_nist_task_tsv.py → 02 → 03 → 04
 # Environment="MSPRED_ATLAS_DIR_NIST=/path/to/atlas_nist"
 
+# Optional public and restricted GLACIER atlas roots.
+# Environment="GLACIER_ATLAS_DIR=/path/to/glacier_atlas"
+# Environment="GLACIER_ATLAS_DIR_NIST=/path/to/glacier_atlas_nist23"
+
 # ── Analytics (optional) ──────────────────────────────────────────────────────
 
 # SQLite database for request logging and the admin traffic dashboard.

@@ -11,6 +11,8 @@ Environment="MSPRED_ATLAS_DIR=/path/to/atlas"
 Environment="ICEBERG_USERS_FILE=/path/to/iceberg_users.yaml"
 Environment="ICEBERG_ADMIN_EMAILS=admin@example.com"
 # Environment="MSPRED_ATLAS_DIR_NIST=/path/to/atlas_nist"
+# Environment="GLACIER_ATLAS_DIR=/path/to/glacier_atlas"
+# Environment="GLACIER_ATLAS_DIR_NIST=/path/to/glacier_atlas_nist23"
 ExecStart=/path/to/miniforge3/envs/iceberg-atlas-webui/bin/gunicorn --bind 127.0.0.1:4287 --workers 2 --worker-class gthread --threads 4 --timeout 300 --access-logfile - webui.webdav_server:create_app()
 Restart=on-failure
 RestartSec=3

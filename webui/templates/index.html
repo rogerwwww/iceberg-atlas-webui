@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>ICEBERG Spectrum Retrieval</title>
+    <title>{{ model_config.name }}{% if model_config.is_beta %} (Beta){% endif %} Spectrum Retrieval</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="google-site-verification" content="gQzn4SSh1MqEOOBUlUzN1pPBxcCeJUg0fvI8wE-xbRw" />
 
@@ -157,9 +157,186 @@
             /* Returning: wait for the tails to retract before fading back in. */
             transition: opacity 260ms ease 460ms;
         }
-        header[data-iceberg-expanded="true"] .header-title-suffix {
+        header[data-iceberg-expanded="true"] .header-title-suffix,
+        header[data-iceberg-expanded="true"] .model-beta-badge,
+        header[data-iceberg-expanded="true"] .model-switcher {
             opacity: 0;
+            pointer-events: none;
             transition: opacity 180ms ease 0ms;
+        }
+        /* Model beta badge & switcher dropdown */
+        .model-beta-badge {
+            display: inline-flex;
+            align-items: center;
+            margin-left: 0.45rem;
+            padding: 0.12rem 0.46rem;
+            font-size: 0.62rem;
+            font-weight: 700;
+            line-height: 1.25;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            border-radius: 999px;
+            background: rgba(251, 191, 36, 0.16);
+            color: #fcd34d;
+            border: 1px solid rgba(251, 191, 36, 0.45);
+            vertical-align: middle;
+            position: relative;
+            top: -0.14em;
+            transition: opacity 260ms ease 460ms;
+            cursor: help;
+        }
+        .model-beta-badge.is-menu {
+            margin-left: 0.35rem;
+            top: 0;
+            padding: 0.08rem 0.38rem;
+            font-size: 0.6rem;
+            background: #fef3c7;
+            color: #92400e;
+            border-color: #fcd34d;
+            cursor: default;
+            transition: none;
+        }
+        .model-beta-badge.is-light {
+            margin-left: 0.35rem;
+            top: -0.05em;
+            background: #fef3c7;
+            color: #92400e;
+            border-color: #f59e0b;
+            transition: none;
+        }
+        .model-switcher {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            margin-left: 0.5rem;
+            vertical-align: middle;
+            top: -0.08em;
+            transition: opacity 260ms ease 460ms;
+        }
+        .model-switcher-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            padding: 0.22rem 0.6rem;
+            border-radius: 999px;
+            border: 1px solid rgba(148, 163, 184, 0.38);
+            background: rgba(255, 255, 255, 0.08);
+            color: #e5e7eb;
+            font: inherit;
+            font-size: 0.74rem;
+            font-weight: 500;
+            line-height: 1.25;
+            letter-spacing: 0;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+        }
+        .model-switcher-btn:hover,
+        .model-switcher-btn[aria-expanded="true"] {
+            background: rgba(255, 255, 255, 0.16);
+            border-color: rgba(209, 213, 219, 0.7);
+            color: #ffffff;
+        }
+        .model-switcher-btn:focus-visible {
+            outline: 2px solid #93c5fd;
+            outline-offset: 2px;
+        }
+        .model-switcher-chevron {
+            transition: transform 150ms ease;
+            flex-shrink: 0;
+        }
+        .model-switcher-btn[aria-expanded="true"] .model-switcher-chevron {
+            transform: rotate(180deg);
+        }
+        .model-switcher-menu {
+            position: absolute;
+            top: calc(100% + 0.45rem);
+            left: 0;
+            min-width: 245px;
+            background: #ffffff;
+            color: #111827;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.65rem;
+            box-shadow: 0 14px 32px rgba(15, 23, 42, 0.22);
+            padding: 0.35rem;
+            z-index: 120;
+            letter-spacing: 0;
+        }
+        .model-switcher-menu[hidden] {
+            display: none;
+        }
+        .model-switcher-menu-header {
+            padding: 0.3rem 0.55rem 0.25rem;
+            font-size: 0.68rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #6b7280;
+        }
+        .model-switcher-option {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.5rem 0.6rem;
+            border: none;
+            border-radius: 0.45rem;
+            background: transparent;
+            color: #111827;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+            transition: background-color 120ms ease;
+        }
+        .model-switcher-option:hover {
+            background: #f3f4f6;
+        }
+        .model-switcher-option.is-active {
+            background: #eff6ff;
+        }
+        .model-switcher-option-main {
+            display: flex;
+            flex-direction: column;
+            gap: 0.12rem;
+            min-width: 0;
+        }
+        .model-switcher-option-title {
+            display: inline-flex;
+            align-items: center;
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: #111827;
+        }
+        .model-switcher-option-desc {
+            font-size: 0.74rem;
+            font-weight: 400;
+            color: #6b7280;
+            line-height: 1.3;
+        }
+        .model-switcher-check {
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: #2563eb;
+            flex-shrink: 0;
+        }
+        .model-beta-banner {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            flex-wrap: wrap;
+            background: #fffbeb;
+            border: 1px solid #fde68a;
+            color: #78350f;
+            border-radius: 0.65rem;
+            padding: 0.65rem 1rem;
+            margin-bottom: 1.15rem;
+            font-size: 0.84rem;
+            line-height: 1.45;
+        }
+        .model-beta-banner a {
+            color: #b45309;
+            font-weight: 500;
         }
         /* While the easter egg is open, everything else steps aside. */
         header[data-iceberg-expanded="true"] .header-actions {
@@ -782,6 +959,8 @@
     </style>
 
     <script>
+        window.ACTIVE_MODEL = {{ active_model | default('iceberg') | tojson }};
+        window.ACTIVE_MODEL_NAME = {{ model_config.name | default('ICEBERG') | tojson }};
         const NCE_VALUES = Array.from({ length: 20 }, (_, i) => 5 + i * 5);
 
         function clampToNceBucket(nce) {
@@ -1137,7 +1316,8 @@
             }
             const adduct = document.getElementById("download-adduct").value;
             const url = downloadBaseUrl + "?formula=" + encodeURIComponent(formula)
-                + "&adduct=" + encodeURIComponent(adduct);
+                + "&adduct=" + encodeURIComponent(adduct)
+                + "&model=" + encodeURIComponent(window.ACTIVE_MODEL || "iceberg");
             // Let the browser handle the download normally
             window.location.href = url;
         }
@@ -1152,7 +1332,8 @@
 
             const adduct = document.getElementById("download-adduct").value;
             const url = downloadBaseUrl + "?formula=" + encodeURIComponent(formula)
-                + "&adduct=" + encodeURIComponent(adduct);
+                + "&adduct=" + encodeURIComponent(adduct)
+                + "&model=" + encodeURIComponent(window.ACTIVE_MODEL || "iceberg");
 
             fetch(url)
                 .then(resp => {
@@ -2912,6 +3093,7 @@
                     submitBtn.textContent = "Running…";
                 }
 
+                let redirected = false;
                 try {
                     // 3) Start job
                     const fd = new FormData(queryForm);
@@ -3810,7 +3992,10 @@
         function buildExploreEntryUrl() {
             const params = buildExploreEntryParams();
             if (!params) return "";
-            return location.origin + location.pathname + location.search + "#explore?" + params.toString();
+            const modelSearch = (window.ACTIVE_MODEL && window.ACTIVE_MODEL !== "iceberg")
+                ? "?model=" + encodeURIComponent(window.ACTIVE_MODEL)
+                : "";
+            return location.origin + "/" + modelSearch + "#explore?" + params.toString();
         }
 
         function updateExploreEntryHash() {
@@ -4079,6 +4264,7 @@
                 nce,
                 instrument,
                 ce_mode: instrument === "GC" ? "ev" : "nce",
+                model: window.ACTIVE_MODEL || "iceberg",
             });
 
             fetch("/api/query_smiles?" + params.toString())
@@ -4358,6 +4544,43 @@
             // After a retrieval run, fold all spectrum blocks so the results are visible.
             if (hasResults) foldAllSpectrumBlocks();
 
+            // Model switcher dropdown
+            (function () {
+                var switcher = document.getElementById("model-switcher");
+                var btn = document.getElementById("model-switcher-btn");
+                var menu = document.getElementById("model-switcher-menu");
+                if (!switcher || !btn || !menu) return;
+
+                function setOpen(open) {
+                    menu.hidden = !open;
+                    btn.setAttribute("aria-expanded", open ? "true" : "false");
+                }
+
+                btn.addEventListener("click", function (e) {
+                    e.stopPropagation();
+                    setOpen(menu.hidden);
+                });
+
+                menu.querySelectorAll(".model-switcher-option").forEach(function (opt) {
+                    opt.addEventListener("click", function () {
+                        var targetModel = opt.getAttribute("data-model") || "iceberg";
+                        setOpen(false);
+                        if (targetModel === (window.ACTIVE_MODEL || "iceberg")) return;
+                        var search = targetModel === "iceberg" ? "" : "?model=" + encodeURIComponent(targetModel);
+                        var hash = location.hash || "";
+                        window.location.href = "/" + search + hash;
+                    });
+                });
+
+                document.addEventListener("click", function (e) {
+                    if (!switcher.contains(e.target)) setOpen(false);
+                });
+
+                document.addEventListener("keydown", function (e) {
+                    if (e.key === "Escape") setOpen(false);
+                });
+            })();
+
             // Deep-link into Explore: #explore?query=<val>&query_type=<type>
             if (!hasResults && tabPart === "explore" && paramPart) {
                 var params = {};
@@ -4450,17 +4673,47 @@
         <div class="iceberg-brand">
             <h1 class="header-title">
                 <span class="iceberg-anchor" tabindex="0" role="button"
-                      aria-label="ICEBERG: Inferring Collision-induced-dissociation by Estimating Breakage Events and Reconstructing their Graphs">
-                    <span class="iceberg-anchor-ghost" aria-hidden="true">ICEBERG</span>
+                      aria-label="{{ model_config.name }}: {{ model_config.full_name }}">
+                    <span class="iceberg-anchor-ghost" aria-hidden="true">{{ model_config.name }}</span>
                     <span class="iceberg-title-animation is-overlay" aria-hidden="true">
-                        <span class="iceberg-word"><span class="iceberg-initial">I</span><span class="iceberg-tail">nferring&nbsp;</span></span>
-                        <span class="iceberg-word"><span class="iceberg-initial">C</span><span class="iceberg-tail">ollision-induced-dissociation by&nbsp;</span></span>
-                        <span class="iceberg-word"><span class="iceberg-initial">E</span><span class="iceberg-tail">stimating&nbsp;</span></span>
-                        <span class="iceberg-word"><span class="iceberg-initial">B</span><span class="iceberg-tail">reakage&nbsp;</span></span>
-                        <span class="iceberg-word"><span class="iceberg-initial">E</span><span class="iceberg-tail">vents and&nbsp;</span></span>
-                        <span class="iceberg-word"><span class="iceberg-initial">R</span><span class="iceberg-tail">econstructing their&nbsp;</span></span>
-                        <span class="iceberg-word"><span class="iceberg-initial">G</span><span class="iceberg-tail">raphs</span></span>
+                        {% for initial, tail in model_config.words %}
+                        <span class="iceberg-word"><span class="iceberg-initial">{{ initial }}</span><span class="iceberg-tail">{{ tail }}</span></span>
+                        {% endfor %}
                     </span>
+                </span>{% if model_config.is_beta %}<span class="model-beta-badge" title="{{ model_config.beta_note }}">beta</span>{% endif %}<span class="model-switcher" id="model-switcher">
+                    <button type="button"
+                            class="model-switcher-btn"
+                            id="model-switcher-btn"
+                            aria-haspopup="menu"
+                            aria-expanded="false"
+                            aria-controls="model-switcher-menu"
+                            title="Switch prediction model">
+                        <span>Switch model</span>
+                        <svg class="model-switcher-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                            <path d="M2.5 4.25L6 7.75L9.5 4.25" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </button>
+                    <div class="model-switcher-menu" id="model-switcher-menu" role="menu" hidden>
+                        <div class="model-switcher-menu-header">Select model</div>
+                        {% for m in available_models %}
+                        <button type="button"
+                                class="model-switcher-option{% if m.id == active_model %} is-active{% endif %}"
+                                role="menuitemradio"
+                                aria-checked="{{ 'true' if m.id == active_model else 'false' }}"
+                                data-model="{{ m.id }}">
+                            <span class="model-switcher-option-main">
+                                <span class="model-switcher-option-title">
+                                    <span>{{ m.menu_name | default(m.name) }}</span>
+                                    {% if m.is_beta %}
+                                    <span class="model-beta-badge is-menu">beta</span>
+                                    {% endif %}
+                                </span>
+                                <span class="model-switcher-option-desc">{{ m.tagline }}</span>
+                            </span>
+                            <span class="model-switcher-check" aria-hidden="true">{% if m.id == active_model %}&#x2713;{% endif %}</span>
+                        </button>
+                        {% endfor %}
+                    </div>
                 </span><span class="header-title-suffix">Spectral Retrieval and PubChem Atlas</span>
             </h1>
         </div>
@@ -4496,6 +4749,15 @@
 </nav>
 
 <main>
+    {% if model_config.is_beta %}
+    <div class="model-beta-banner" role="status">
+        <span class="model-beta-badge is-light" style="margin-left:0;">beta</span>
+        <span>
+            <strong>{{ model_config.name }} atlas</strong>
+            is in beta &mdash; predicted spectra and atlas coverage are subject to change.
+        </span>
+    </div>
+    {% endif %}
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
         <div class="card">
@@ -4509,7 +4771,8 @@
     <section class="tab-panel" data-tab="query">
     <div class="card">
         <h2>Query spectra</h2>
-        <form id="query-form" method="post" action="{{ url_for('index') }}" enctype="multipart/form-data">
+        <form id="query-form" method="post" action="{{ url_for('index', model=active_model) if active_model != 'iceberg' else url_for('index') }}" enctype="multipart/form-data">
+            <input type="hidden" name="model" value="{{ active_model }}">
             <div class="row" id="candidate-fields">
                 <div>
                     <label for="search-mode">Search by</label>
@@ -4809,7 +5072,7 @@
         <h2>Explore the atlas</h2>
         <p style="margin-top:0; font-size:0.85rem; color:#6b7280;">
             Search by SMILES, compound name, InChI, InChIKey, or PubChem CID to view
-            ICEBERG-predicted spectra from the precomputed atlas.
+            {{ model_config.name }}-predicted spectra from the precomputed atlas.
             Browse collision energies, hover substructure thumbnails to highlight peaks,
             and click a peak or thumbnail to see the predicted fragment.
         </p>
@@ -4835,7 +5098,7 @@
                 <select id="smi-adduct">
                     <option value="[M+H]+" selected>[M+H]+</option>
                     <option value="[M-H]-">[M-H]-</option>
-                    <option value="[M]+">[M]+</option>
+                    {% if active_model == 'iceberg' %}<option value="[M]+">[M]+</option>{% endif %}
                 </select>
             </div>
             <div>
@@ -4846,9 +5109,6 @@
                 <label for="smi-instrument">Instrument</label>
                 <select id="smi-instrument">
                     <option value="Orbitrap" selected>Orbitrap</option>
-                    <option value="QTOF">QTOF</option>
-                    <option value="IT-FT">IT-FT</option>
-                    <option value="GC">GC</option>
                 </select>
             </div>
         </div>
@@ -4948,7 +5208,7 @@
                             <rect x="0.5" y="21.5" width="119" height="13" fill="#f3f4f6" stroke="#d1d5db" stroke-width="0.5"/>
                             <!-- bookmarklet chip on the bar (destination) -->
                             <rect x="6" y="24" width="60" height="8" rx="4" fill="#dbeafe" stroke="#93c5fd" stroke-width="1" stroke-dasharray="2 1"/>
-                            <text x="10" y="30.5" font-family="sans-serif" font-size="6" fill="#1d4ed8">View in ICEBERG</text>
+                            <text x="10" y="30.5" font-family="sans-serif" font-size="6" fill="#1d4ed8">View in {{ model_config.name }}</text>
                             <!-- arrow going up -->
                             <line x1="36" y1="54" x2="36" y2="36" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="3 2" marker-end="url(#arr)"/>
                             <defs>
@@ -4958,7 +5218,7 @@
                             </defs>
                             <!-- button chip at bottom -->
                             <rect x="6" y="50" width="65" height="11" rx="5" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="3 2"/>
-                            <text x="10" y="58" font-family="sans-serif" font-size="6.5" fill="#1d4ed8" font-weight="600">View in ICEBERG</text>
+                            <text x="10" y="58" font-family="sans-serif" font-size="6.5" fill="#1d4ed8" font-weight="600">View in {{ model_config.name }}</text>
                         </svg>
                         <div class="bm-step-text">
                             <strong>Drag</strong> the button below<br>up to your bookmarks bar
@@ -4976,12 +5236,12 @@
                             <!-- bookmarks bar with chip + click halo -->
                             <rect x="0.5" y="21.5" width="119" height="13" fill="#f3f4f6" stroke="#d1d5db" stroke-width="0.5"/>
                             <rect x="6" y="24" width="60" height="8" rx="4" fill="#dbeafe" stroke="#2563eb" stroke-width="1"/>
-                            <text x="10" y="30.5" font-family="sans-serif" font-size="6" fill="#1d4ed8">View in ICEBERG</text>
+                            <text x="10" y="30.5" font-family="sans-serif" font-size="6" fill="#1d4ed8">View in {{ model_config.name }}</text>
                             <!-- click indicator: bullseye on chip -->
                             <circle cx="36" cy="28" r="5.5" fill="none" stroke="#ef4444" stroke-width="1.2"/>
                             <circle cx="36" cy="28" r="1.8" fill="#ef4444"/>
                             <!-- result label -->
-                            <text x="60" y="55" font-family="sans-serif" font-size="6.5" fill="#374151" text-anchor="middle">Opens ICEBERG in new tab ✓</text>
+                            <text x="60" y="55" font-family="sans-serif" font-size="6.5" fill="#374151" text-anchor="middle">Opens {{ model_config.name }} in new tab ✓</text>
                         </svg>
                         <div class="bm-step-text">
                             On any PubChem compound page,<br><strong>click</strong> the bookmark
@@ -4990,13 +5250,14 @@
                 </div>
 
                 <!-- Draggable button + caption -->
+                {% set bm_base = 'https://iceberg-ms.mit.edu/?model=glacier#explore' if active_model == 'glacier' else 'https://iceberg-ms.mit.edu/#explore' %}
                 <div style="text-align:center; margin:0.5rem 0 0.25rem;">
                     <a class="bookmarklet-btn"
-                       href="javascript:(function(){var m=location.pathname.match(/\/compound\/(\d+)/);if(m){window.open('https://iceberg-ms.mit.edu/#explore?query='+m[1]+'&query_type=cid&src=pubchem');}else{var n=location.pathname.match(/\/compound\/([^\/\?#]+)/);if(n){window.open('https://iceberg-ms.mit.edu/#explore?query='+encodeURIComponent(n[1])+'&query_type=name&src=pubchem');}else{alert('No PubChem compound found in this page URL.');}}})();"
+                       href="javascript:(function(){var m=location.pathname.match(/\/compound\/(\d+)/);if(m){window.open('{{ bm_base }}?query='+m[1]+'&query_type=cid&src=pubchem');}else{var n=location.pathname.match(/\/compound\/([^\/\?#]+)/);if(n){window.open('{{ bm_base }}?query='+encodeURIComponent(n[1])+'&query_type=name&src=pubchem');}else{alert('No PubChem compound found in this page URL.');}}})();"
                        onclick="return false;"
                        draggable="true"
                        title="Drag me to your bookmarks bar">
-                        &#128278; View in ICEBERG
+                        &#128278; View in {{ model_config.name }}
                     </a>
                     <div style="font-size:0.75rem; color:#6b7280; margin-top:0.4rem;">
                         &#8593; Drag this button to your bookmarks bar &mdash; don't click it here
@@ -5012,12 +5273,12 @@
                         <ol style="margin:0 0 0.6rem; padding-left:1.4rem;">
                             <li>Right-click the bookmarks bar → <em>Add page…</em> (Chrome) or
                                 <em>New Bookmark</em> (Firefox).</li>
-                            <li>Set the <strong>Name</strong> to <code>View in ICEBERG</code>.</li>
+                            <li>Set the <strong>Name</strong> to <code>View in {{ model_config.name }}</code>.</li>
                             <li>Paste the following as the <strong>URL / Location</strong>:</li>
                         </ol>
                         <pre style="background:#f3f4f6; border:1px solid #e5e7eb; border-radius:0.4rem;
                                     padding:0.6rem 0.8rem; font-size:0.72rem; overflow-x:auto;
-                                    white-space:pre-wrap; word-break:break-all; margin:0;">javascript:(function(){var m=location.pathname.match(/\/compound\/(\d+)/);if(m){window.open('https://iceberg-ms.mit.edu/#explore?query='+m[1]+'&amp;query_type=cid&amp;src=pubchem');}else{var n=location.pathname.match(/\/compound\/([^\/\?#]+)/);if(n){window.open('https://iceberg-ms.mit.edu/#explore?query='+encodeURIComponent(n[1])+'&amp;query_type=name&amp;src=pubchem');}else{alert('No PubChem compound found in this page URL.');}}})();</pre>
+                                    white-space:pre-wrap; word-break:break-all; margin:0;">javascript:(function(){var m=location.pathname.match(/\/compound\/(\d+)/);if(m){window.open('{{ bm_base }}?query='+m[1]+'&amp;query_type=cid&amp;src=pubchem');}else{var n=location.pathname.match(/\/compound\/([^\/\?#]+)/);if(n){window.open('{{ bm_base }}?query='+encodeURIComponent(n[1])+'&amp;query_type=name&amp;src=pubchem');}else{alert('No PubChem compound found in this page URL.');}}})();</pre>
                     </div>
                 </details>
 
@@ -5035,29 +5296,54 @@
     <div class="card">
         <h2>Download predicted spectra (.mgf / .msp)</h2>
         <p style="font-size:0.85rem; color:#6b7280;">
-            Download ICEBERG-predicted spectra for a specific PubChem formula and selected adduct from the atlas.
+            Download {{ model_config.name }}-predicted spectra for a specific PubChem formula and selected adduct from the atlas.
             You can either download the raw MGF only, or download MGF and a converted MSP file.<br>
             {% if current_user.is_authenticated and current_user.can_access_nist %}
-            NIST'23 structures are included in the download.
+            Restricted NIST spectra are included when available.
             {% else %}
-            All NIST'23 structures are excluded to avoid license conflict.
+            Restricted NIST spectra require an authorized account.
             {% endif %}
             You can import the predicted library into your NIST MS Search software.
         </p>
         <p style="font-size:0.85rem; color:#6b7280; margin-top:0.3rem;">
+            {% if active_model == 'glacier' %}
+            The GLACIER PubChem atlas is currently in <strong>beta</strong>; coverage and predicted spectra are actively being updated and are subject to change.
+            {% else %}
             The current ICEBERG PubChem atlas contains <strong>91,424,208</strong> unique structures from PubChem.
+            {% endif %}
         </p>
         <details style="margin:0.9rem 0 1rem; padding:0.75rem 0.9rem; border:1px solid #e5e7eb; border-radius:6px; background:#f9fafb;">
             <summary style="cursor:pointer; font-size:0.9rem; font-weight:600; color:#111827; user-select:none;">
                 WebDAV Access
             </summary>
+            {% if active_model == 'glacier' %}
+            <div style="font-size:0.85rem; color:#4b5563; line-height:1.5;">
+                Browse or mount the read-only GLACIER (beta) atlas over HTTPS at
+                <a href="https://iceberg-ms.mit.edu/dav/glacier/" target="_blank" rel="noopener noreferrer">https://iceberg-ms.mit.edu/dav/glacier/</a>
+                (or mount <a href="https://iceberg-ms.mit.edu/dav/" target="_blank" rel="noopener noreferrer">https://iceberg-ms.mit.edu/dav/</a> to access both ICEBERG and GLACIER).
+                Your existing WebUI login is used automatically in this browser.
+                For mounted drives, sign in with your WebUI email and password.
+                Available folders are <code>/glacier/public/h_plus</code>, <code>/glacier/public/h_minus</code>, and, for authorized accounts,
+                <code>/glacier/nist23/h_plus</code> and <code>/glacier/nist23/h_minus</code>. Files are grouped by formula-derived
+                <code>C*</code>, <code>O*</code>, and <code>H*</code> folders, for example
+                <code>C9/O4/H8/C9H8O4.mgf</code>; formulas without those headers go under <code>others</code>.
+                <ul style="margin:0.55rem 0; padding-left:1.25rem;">
+                    <li><strong>macOS:</strong> In Finder, choose Go &gt; Connect to Server and enter the HTTPS address above.</li>
+                    <li><strong>Windows:</strong> Use a WebDAV mounting client to connect the HTTPS address as a network drive.</li>
+                    <li><strong>Linux:</strong> Install <code>davfs2</code>, then run the commands below.</li>
+                </ul>
+                Mounted files can be read or copied to your computer. Uploads, edits, renames, and deletions are disabled.
+            </div>
+            <pre style="margin:0.55rem 0 0; padding:0.65rem; overflow:auto; border-radius:4px; background:#111827; color:#f9fafb; font-size:0.78rem;"><code>sudo mkdir -p /mnt/glacier-atlas
+sudo mount -t davfs -o ro https://iceberg-ms.mit.edu/dav/glacier/ /mnt/glacier-atlas</code></pre>
+            {% else %}
             <div style="font-size:0.85rem; color:#4b5563; line-height:1.5;">
                 Browse or mount the read-only atlas over HTTPS at
                 <a href="https://iceberg-ms.mit.edu/dav/" target="_blank" rel="noopener noreferrer">https://iceberg-ms.mit.edu/dav/</a>.
                 Your existing WebUI login is used automatically in this browser.
                 For mounted drives, sign in with your WebUI email and password.
                 Available folders are <code>/public/h_plus</code>, <code>/public/h_minus</code>, and, for authorized accounts,
-                <code>/nist23/h_plus</code> and <code>/nist23/h_minus</code>. Files are grouped by formula-derived
+                <code>/nist23/h_plus</code> and <code>/nist23/h_minus</code> (GLACIER predictions are also available under <code>/glacier/</code>). Files are grouped by formula-derived
                 <code>C*</code>, <code>O*</code>, and <code>H*</code> folders, for example
                 <code>C9/O4/H8/C9H8O4.mgf</code>; formulas without those headers go under <code>others</code>.
                 <ul style="margin:0.55rem 0; padding-left:1.25rem;">
@@ -5069,6 +5355,7 @@
             </div>
             <pre style="margin:0.55rem 0 0; padding:0.65rem; overflow:auto; border-radius:4px; background:#111827; color:#f9fafb; font-size:0.78rem;"><code>sudo mkdir -p /mnt/iceberg-atlas
 sudo mount -t davfs -o ro https://iceberg-ms.mit.edu/dav/ /mnt/iceberg-atlas</code></pre>
+            {% endif %}
         </details>
         <form id="download-form" class="row" onsubmit="return false;">
             <div>
@@ -5108,7 +5395,7 @@ sudo mount -t davfs -o ro https://iceberg-ms.mit.edu/dav/ /mnt/iceberg-atlas</co
                 view the predicted chemical structure.
                 Click a row to pin/unpin the preview.
                 {% if not (current_user.is_authenticated and current_user.can_access_nist) %}
-                <br>All NIST'23 structures are excluded to avoid license conflict.
+                <br>Restricted NIST spectra require an authorized account.
                 {% endif %}
             </p>
 
@@ -5228,6 +5515,24 @@ sudo mount -t davfs -o ro https://iceberg-ms.mit.edu/dav/ /mnt/iceberg-atlas</co
 
     <div class="footer">
         <div class="footer-top">
+            {% if active_model == 'glacier' %}
+            <p>
+                Please cite:
+                <br>
+                <strong>GLACIER: Rethinking Mass Spectrum Prediction as an Object Detection Problem.</strong><br>
+                Rui-Xi Wang, Runzhong Wang, Connor W. Coley. NeurIPS 2026.
+                <br>
+                <a href="https://arxiv.org/abs/2606.29161" target="_blank" rel="noopener noreferrer">
+                    View paper on arXiv (arXiv:2606.29161)
+                </a>
+            </p>
+            <p>
+                GLACIER code:
+                <a href="https://github.com/coleygroup/ms-pred" target="_blank" rel="noopener noreferrer">
+                    https://github.com/coleygroup/ms-pred
+                </a>
+            </p>
+            {% else %}
             <p>
                 Please cite:
                 <br>
@@ -5246,26 +5551,41 @@ sudo mount -t davfs -o ro https://iceberg-ms.mit.edu/dav/ /mnt/iceberg-atlas</co
                     https://github.com/coleygroup/ms-pred
                 </a>
             </p>
+            {% endif %}
         </div>
         <div class="iceberg-desc">
+            {% if active_model == 'glacier' %}
+            <div>
+                <h3>About GLACIER <span class="model-beta-badge is-light">beta</span></h3>
+                <p>
+                    <span class="iceberg-title-animation iceberg-inline-animation"
+                          aria-label="GLACIER: Graph Learning of Atomic Component Instances via End-to-end Recognition">
+                        {% for initial, tail in model_config.words %}
+                        <span class="iceberg-word"><span class="iceberg-initial">{{ initial }}</span><span class="iceberg-tail">{{ tail }}</span></span>
+                        {% endfor %}
+                    </span> is a neural network model that frames tandem mass spectrum prediction as a single-stage object detection problem on molecular graphs.
+                    It can be used to elucidate unknown structures given mass spec.
+                    <em>The GLACIER atlas is currently in beta and its data is subject to change.</em>
+                </p>
+                <img src="{{ url_for('static', filename='glacier_illustration.svg') }}"
+                     alt="GLACIER model illustration">
+            </div>
+            {% else %}
             <div>
                 <h3>About ICEBERG</h3>
                 <p>
                     <span class="iceberg-title-animation iceberg-inline-animation"
                           aria-label="ICEBERG: Inferring Collision-induced-dissociation by Estimating Breakage Events and Reconstructing their Graphs">
-                        <span class="iceberg-word"><span class="iceberg-initial">I</span><span class="iceberg-tail">nferring&nbsp;</span></span>
-                        <span class="iceberg-word"><span class="iceberg-initial">C</span><span class="iceberg-tail">ollision-induced-dissociation by&nbsp;</span></span>
-                        <span class="iceberg-word"><span class="iceberg-initial">E</span><span class="iceberg-tail">stimating&nbsp;</span></span>
-                        <span class="iceberg-word"><span class="iceberg-initial">B</span><span class="iceberg-tail">reakage&nbsp;</span></span>
-                        <span class="iceberg-word"><span class="iceberg-initial">E</span><span class="iceberg-tail">vents and&nbsp;</span></span>
-                        <span class="iceberg-word"><span class="iceberg-initial">R</span><span class="iceberg-tail">econstructing their&nbsp;</span></span>
-                        <span class="iceberg-word"><span class="iceberg-initial">G</span><span class="iceberg-tail">raphs</span></span>
+                        {% for initial, tail in model_config.words %}
+                        <span class="iceberg-word"><span class="iceberg-initial">{{ initial }}</span><span class="iceberg-tail">{{ tail }}</span></span>
+                        {% endfor %}
                     </span> is a neural network model that predicts mass spectra from molecular structures.
                     It can be used to elucidate unknown structures given mass spec.
-                    </p>
+                </p>
                 <img src="{{ url_for('static', filename='iceberg_illustration.svg') }}"
-               alt="ICEBERG model illustration">
+                     alt="ICEBERG model illustration">
             </div>
+            {% endif %}
         </div>
         <div class="footer-bottom">
             <a href="https://coley.mit.edu/" target="_blank" rel="noopener noreferrer">
